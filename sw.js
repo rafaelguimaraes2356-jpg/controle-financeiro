@@ -1,5 +1,5 @@
 // Service worker: guarda cópias dos arquivos para o app abrir sem internet.
-const CACHE = "fin-v1";   // nome da "gaveta" de cópias; troque para fin-v2 quando quiser forçar uma atualização geral
+const CACHE = "fin-v2";   // nome da "gaveta" de cópias; troque para fin-v2 quando quiser forçar uma atualização geral
 const ARQUIVOS = ["./", "./index.html", "./manifest.json", "./config.js", "./icon-192.png", "./icon-512.png"];
 
 // 1. Instalação: na primeira vez, guarda as cópias dos arquivos do app.
