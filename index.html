@@ -52,6 +52,7 @@ nav button.on{color:var(--navy);font-weight:700;box-shadow:inset 0 3px var(--nav
   <button data-t="painel">Painel</button><button data-t="lancar">Lançar</button><button data-t="parcelas">Parcelas</button><button data-t="renda">Renda</button><button data-t="config">Ajustes</button>
 </nav>
 <script src="config.js"></script>
+<script src="perfil.js"></script>
 <script>
 // ===== 1. DADOS =====
 // Tudo fica guardado no próprio aparelho (localStorage), na chave "fin".
@@ -59,7 +60,7 @@ const MES = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","
 const NOMES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const CAMPOS = [["sal","Salário bruto"],["fam","Salário família"],["inss","INSS (desconto)"],["sind","Sindicato (desconto)"],["grat","Gratificação"],["extra","Outras rendas"],["d13","13º salário"],["fer","Férias"]];
 const doze = f => Array.from({length:12}, f);
-const padrao = () => ({
+const padraoBase = () => ({
   ano:2026, t1:"Pessoa 1", t2:"Pessoa 2", saldoInicial:0, meta:10,
   cats:["Moradia:Fixa","Mercado:Variável","Educação:Fixa","Esportes e academia:Fixa","Contas da casa:Fixa","Telefonia:Fixa","Transporte:Variável","Saúde:Variável","Lazer e restaurantes:Variável","Vestuário:Variável","Assinaturas:Fixa","Juros e encargos:Variável","Outros:Variável"]
         .map(s => ({n:s.split(":")[0], tipo:s.split(":")[1], orc:0})),
@@ -70,6 +71,15 @@ const padrao = () => ({
     t2: doze(() => ({sal:0,fam:0,inss:0,sind:0,grat:0,extra:0,d13:0,fer:0}))
   }
 });
+// Se existir o arquivo perfil.js (só no seu computador), usa seu nome e sua renda como ponto de partida.
+function comPerfil(o) {
+  if (typeof PERFIL === "undefined") return o;
+  o.t1 = PERFIL.t1; o.t2 = PERFIL.t2;
+  o.pags = o.pags.map(p => p == "Cartão 1" ? "Cartão " + PERFIL.t1 : p == "Cartão 2" ? "Cartão " + PERFIL.t2 : p);
+  o.renda.t1 = doze(() => ({...PERFIL.renda1})); o.renda.t2 = doze(() => ({...PERFIL.renda2}));
+  return o;
+}
+const padrao = () => comPerfil(padraoBase());
 let S = JSON.parse(localStorage.getItem("fin") || "null") || padrao();
 let tab = "painel", rt = "t1";
 let mes = new Date().getFullYear() == S.ano ? new Date().getMonth() : 0;   // mês selecionado (0 a 11)
@@ -167,7 +177,7 @@ function vRenda() {
 }
 
 function vConfig() {
-  return `${conta()}<div class="sheet"><h2>Geral</h2>
+  return `${conta()}${meuPerfil()}<div class="sheet"><h2>Geral</h2>
     <label>Ano de referência</label><input type="number" value="${S.ano}" onchange="S.ano=+this.value;save();render()">
     <div class="two"><div><label>Pessoa 1</label><input value="${esc(S.t1)}" onchange="S.t1=this.value;save()"></div><div><label>Pessoa 2</label><input value="${esc(S.t2)}" onchange="S.t2=this.value;save()"></div></div>
     <div class="two"><div><label>Saldo inicial (R$)</label><input type="number" step="0.01" value="${S.saldoInicial}" onchange="S.saldoInicial=+this.value;save()"></div><div><label>Meta de poupança (%)</label><input type="number" value="${S.meta}" onchange="S.meta=+this.value;save()"></div></div></div>
@@ -192,14 +202,14 @@ function addLanc() {
   if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else mes = x.m;
   save(); render();
 }
-const delLanc = id => { if (confirm("Excluir este lançamento?")) { S.lanc = S.lanc.filter(l => l.id != id); save(); render(); } };
+const delLanc = id => { if (confirm("Excluir este lançamento?")) { S.lanc = S.lanc.filter(l => l.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
 function addParc() {
   const valor = +$("pv").value, n = parseInt($("pn").value), ini = $("pi").value;
   if (!valor || !(n > 0) || !ini) return alert("Informe o valor da parcela, o número de parcelas e o mês da primeira.");
   S.parc.push({id:Date.now(), desc:$("pd").value.trim() || "Compra parcelada", valor, n, ini, cat:$("pc").value, pag:$("pp").value});
   save(); render();
 }
-const delParc = id => { if (confirm("Excluir este parcelamento?")) { S.parc = S.parc.filter(p => p.id != id); save(); render(); } };
+const delParc = id => { if (confirm("Excluir este parcelamento?")) { S.parc = S.parc.filter(p => p.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
 function copiarMeses() { const m0 = {...S.renda[rt][mes]}; S.renda[rt] = doze(() => ({...m0})); save(); render(); alert("Renda copiada para todos os meses."); }
 function renomear(lista, i, novo) {
   novo = novo.trim(); if (!novo) return render();
@@ -210,6 +220,13 @@ function renomear(lista, i, novo) {
 }
 function addItem(l) { if (l == "cats") S.cats.push({n:"Nova categoria", tipo:"Variável", orc:0}); else S.pags.push("Nova forma"); save(); render(); }
 function delItem(l, i) { if (confirm("Remover? Lançamentos antigos mantêm o nome.")) { S[l].splice(i, 1); save(); render(); } }
+function aplicarPerfil() {
+  if (!confirm("Aplicar seus nomes e rendas do arquivo perfil.js? Isso substitui os valores atuais de renda.")) return;
+  const p = padrao();
+  S.t1 = p.t1; S.t2 = p.t2; S.renda = p.renda;
+  ["Cartão 1", "Cartão 2"].forEach((v, i) => { const j = S.pags.indexOf(v); if (j >= 0) renomear("pags", j, p.pags[i]); });
+  save(); render();
+}
 function exportar() {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], {type:"application/json"}));
@@ -234,34 +251,56 @@ let usuario = null, status = "", timer;
 // Marca "há alterações para enviar" e envia 0,8 s depois da última mudança.
 function agendarEnvio() { localStorage.setItem("fin_pend", "1"); clearTimeout(timer); timer = setTimeout(enviar, 800); }
 
-// Envia TODOS os dados deste aparelho para a nuvem (uma linha por usuário).
+let versao = null;   // data/hora da última versão da nuvem que este aparelho conhece
+
+// Junta o que veio da nuvem com o que há aqui, sem perder nada (lançamentos e parcelas são unidos pelo id).
+// "apagados" guarda os ids excluídos, para um aparelho desatualizado não trazê-los de volta.
+function mesclar(n) {
+  S.apagados = [...new Set([...(S.apagados || []), ...(n.apagados || [])])];
+  const ap = new Set(S.apagados);
+  for (const k of ["lanc", "parc"]) {
+    const ids = new Set(S[k].map(x => x.id));
+    n[k].forEach(x => { if (!ids.has(x.id)) S[k].push(x); });
+    S[k] = S[k].filter(x => !ap.has(x.id));
+  }
+}
+
+// Envia os dados deste aparelho. Antes, confere se outro aparelho gravou algo novo; se sim, junta tudo.
 async function enviar() {
   if (!nuvem || !usuario) return;
-  const { error } = await nuvem.from("dados").upsert({ user_id: usuario.id, conteudo: S, atualizado_em: new Date().toISOString() });
-  if (error) status = "Falhou, vamos tentar de novo";
-  else { status = "Sincronizado"; localStorage.removeItem("fin_pend"); }
+  const { data: atual } = await nuvem.from("dados").select("conteudo, atualizado_em").maybeSingle();
+  if (atual && new Date(atual.atualizado_em).getTime() != new Date(versao).getTime()) {
+    mesclar(atual.conteudo); localStorage.setItem("fin", JSON.stringify(S)); render();
+  }
+  const agora = new Date().toISOString();
+  const { error } = await nuvem.from("dados").upsert({ user_id: usuario.id, conteudo: S, atualizado_em: agora });
+  if (error) { status = "Falhou: " + (error.message || error.code); console.error("Erro ao enviar:", error); }
+  else { status = "Sincronizado"; versao = agora; localStorage.removeItem("fin_pend"); }
   const el = $("st"); if (el) el.textContent = status;
 }
 
-// Busca os dados da nuvem e atualiza este aparelho.
-async function carregar() {
-  if (localStorage.getItem("fin_pend")) return enviar();   // ainda há alterações daqui que não subiram
-  const { data, error } = await nuvem.from("dados").select("conteudo").maybeSingle();
+// Busca os dados da nuvem e atualiza este aparelho. "manual" = você pediu (não espera parar de digitar).
+async function carregar(manual) {
+  if (!manual && document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;   // não atrapalha quem está digitando
+  if (localStorage.getItem("fin_pend")) return enviar();      // ainda há alterações daqui que não subiram
+  const { data, error } = await nuvem.from("dados").select("conteudo, atualizado_em").maybeSingle();
   if (error) { status = "Sem conexão"; return; }
-  if (!data) return enviar();                               // primeira vez: sobe o que já existe neste aparelho
+  if (!data) return enviar();                                 // primeira vez: sobe o que já existe neste aparelho
+  versao = data.atualizado_em;
   if (JSON.stringify(data.conteudo) != JSON.stringify(S)) { S = data.conteudo; localStorage.setItem("fin", JSON.stringify(S)); render(); }
   status = "Sincronizado";
+  const el = $("st"); if (el) el.textContent = status;
 }
 
 async function entrar() {
   const { data, error } = await nuvem.auth.signInWithPassword({ email: $("em").value.trim(), password: $("se").value });
   if (error) return alert("Não foi possível entrar: " + error.message);
-  usuario = data.user; await carregar(); render();
+  usuario = data.user; await carregar(true); render();
 }
 async function criarConta() {
   const { data, error } = await nuvem.auth.signUp({ email: $("em").value.trim(), password: $("se").value });
   if (error) return alert("Não foi possível criar a conta: " + error.message);
-  if (data.session) { usuario = data.user; await carregar(); render(); }
+  if (data.session) { usuario = data.user; await carregar(true); render(); }
   else alert("Conta criada. Abra o e-mail que enviamos, confirme o cadastro e depois toque em Entrar.");
 }
 async function sair() {
@@ -278,13 +317,16 @@ async function iniciar() {
   if (usuario) carregar();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && usuario) carregar(); });
   addEventListener("online", () => { if (usuario) carregar(); });
+  addEventListener("focus", () => { if (usuario) carregar(); });
+  setInterval(() => { if (usuario && !document.hidden) carregar(); }, 15000);   // confere a nuvem a cada 15 s
 }
 
 const vLogin = () => `<div class="hero"><p>Controle financeiro</p><div class="big" style="font-size:30px">Entrar</div><p>Seus dados ficam na nuvem e aparecem em qualquer aparelho.</p></div>
   <div class="sheet"><label>E-mail</label><input id="em" type="email" autocomplete="email">
   <label>Senha (mínimo de 6 caracteres)</label><input id="se" type="password" autocomplete="current-password">
   <button onclick="entrar()">Entrar</button><button class="sec" onclick="criarConta()">Criar conta</button></div>`;
-const conta = () => nuvem && usuario ? `<div class="sheet"><h2>Conta</h2><div class="row"><span>${esc(usuario.email)}<small>Sincronização</small></span><b id="st">${status || "—"}</b></div><button class="sec" onclick="sair()">Sair</button></div>` : "";
+const conta = () => nuvem && usuario ? `<div class="sheet"><h2>Conta</h2><div class="row"><span>${esc(usuario.email)}<small>Sincronização</small></span><b id="st" style="max-width:55%;text-align:right;font-size:13px">${esc(status || "—")}</b></div><button class="sec" onclick="carregar(true)">Sincronizar agora</button><button class="sec" onclick="sair()">Sair</button></div>` : "";
+const meuPerfil = () => typeof PERFIL !== "undefined" ? `<div class="sheet"><h2>Meus dados iniciais</h2><p class="leg">Preenche nomes e rendas a partir do arquivo perfil.js, que só existe no seu computador.</p><button class="sec" onclick="aplicarPerfil()">Aplicar meus dados</button></div>` : "";
 
 // ===== 5. INÍCIO =====
 function render() {
