@@ -2,5 +2,5 @@
 // Project URL: parecida com https://abcdefghij.supabase.co  (sem barra no final e sem /dashboard)
 // Publishable key: começa com sb_publishable_
 // NUNCA coloque aqui a secret key nem a senha do banco de dados.
-const SUPABASE_URL = "COLE_AQUI_A_PROJECT_URL";
-const SUPABASE_KEY = "COLE_AQUI_A_PUBLISHABLE_KEY";
+const SUPABASE_URL = "https://rowybukwkmgyoxkqfkan.supabase.co";
+const SUPABASE_KEY = "sb_publishable_inzUDiQjfl47Nb5aWjLIxQ_nKJtLEWz";
