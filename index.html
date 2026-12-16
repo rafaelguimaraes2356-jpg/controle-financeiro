@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1F3864">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" crossorigin="anonymous"></script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -187,7 +188,7 @@ function vConfig() {
     <button class="sec" onclick="addItem('cats')">Adicionar categoria</button></div>
   <div class="sheet"><h2>Formas de pagamento</h2>${S.pags.map((g, i) => `<div class="row"><input value="${esc(g)}" onchange="renomear('pags',${i},this.value)"><button class="x" onclick="delItem('pags',${i})">Remover</button></div>`).join("")}
     <button class="sec" onclick="addItem('pags')">Adicionar forma de pagamento</button></div>
-  <div class="sheet"><h2>Backup</h2><p class="leg">Os dados ficam só neste aparelho. Exporte um backup para guardar ou levar para outro celular.</p>
+  <div class="sheet"><h2>Backup</h2><p class="leg">Seus dados ficam na sua conta (nuvem) e também neste aparelho. Exporte um backup de vez em quando: é a sua cópia de segurança.</p>
     <button onclick="exportar()">Exportar backup</button>
     <label>Importar backup</label><input type="file" accept=".json" onchange="importar(event)">
     <button class="sec" onclick="zerar()">Apagar todos os dados</button></div>`;
@@ -235,10 +236,15 @@ function exportar() {
 function importar(e) {
   const f = e.target.files[0]; if (!f) return;
   const r = new FileReader();
-  r.onload = () => { try { S = JSON.parse(r.result); save(); render(); alert("Backup importado."); } catch (x) { alert("Arquivo inválido."); } };
+  r.onload = () => { try { const n = JSON.parse(r.result); if (!n || !Array.isArray(n.lanc) || !Array.isArray(n.parc)) throw 0; S = n; save(); render(); alert("Backup importado."); } catch (x) { alert("Arquivo inválido."); } };
   r.readAsText(f);
 }
-function zerar() { if (confirm("Apagar TODOS os dados deste aparelho?")) { S = padrao(); save(); render(); } }
+function zerar() {
+  const nuvemMsg = nuvem && usuario ? " Como você está conectado, isso também apaga da NUVEM e de todos os seus aparelhos." : "";
+  if (!confirm("Apagar TODOS os dados?" + nuvemMsg)) return;
+  if (!confirm("Tem certeza? Não dá para desfazer. (Dica: exporte um backup antes.)")) return;
+  S = padrao(); save(); render();
+}
 
 // ===== NUVEM (Supabase): login e sincronização =====
 const configurado = !SUPABASE_URL.startsWith("COLE");
@@ -265,31 +271,41 @@ function mesclar(n) {
   }
 }
 
+// Mostra o estado da sincronização na tela (e guarda para quando a tela for redesenhada).
+function mostrar(t) { status = t; const el = $("st"); if (el) el.textContent = t; }
+const msgErro = e => "Falhou: " + (e.message || e.code);
+
 // Envia os dados deste aparelho. Antes, confere se outro aparelho gravou algo novo; se sim, junta tudo.
 async function enviar() {
   if (!nuvem || !usuario) return;
-  const { data: atual } = await nuvem.from("dados").select("conteudo, atualizado_em").maybeSingle();
+  const { data: atual, error: erroLer } = await nuvem.from("dados").select("conteudo, atualizado_em").maybeSingle();
+  // Se não deu para conferir a nuvem, NÃO grava por cima (poderia apagar o que outro aparelho enviou).
+  // A alteração continua marcada como pendente e será reenviada na próxima tentativa.
+  if (erroLer) { mostrar(msgErro(erroLer)); console.error("Erro ao conferir a nuvem:", erroLer); return; }
   if (atual && new Date(atual.atualizado_em).getTime() != new Date(versao).getTime()) {
     mesclar(atual.conteudo); localStorage.setItem("fin", JSON.stringify(S)); render();
   }
   const agora = new Date().toISOString();
   const { error } = await nuvem.from("dados").upsert({ user_id: usuario.id, conteudo: S, atualizado_em: agora });
-  if (error) { status = "Falhou: " + (error.message || error.code); console.error("Erro ao enviar:", error); }
-  else { status = "Sincronizado"; versao = agora; localStorage.removeItem("fin_pend"); }
-  const el = $("st"); if (el) el.textContent = status;
+  if (error) { mostrar(msgErro(error)); console.error("Erro ao enviar:", error); }
+  else { versao = agora; localStorage.removeItem("fin_pend"); mostrar("Sincronizado"); }
 }
 
 // Busca os dados da nuvem e atualiza este aparelho. "manual" = você pediu (não espera parar de digitar).
+// Primeiro pergunta só a data da última gravação (pedido leve); só baixa tudo se mudou.
 async function carregar(manual) {
-  if (!manual && document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;   // não atrapalha quem está digitando
+  if (!manual && document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;   // não atrapalha quem está digitando
   if (localStorage.getItem("fin_pend")) return enviar();      // ainda há alterações daqui que não subiram
+  const { data: v, error: e1 } = await nuvem.from("dados").select("atualizado_em").maybeSingle();
+  if (e1) { mostrar(msgErro(e1)); return; }
+  if (!v) return enviar();                                    // primeira vez: sobe o que já existe neste aparelho
+  if (versao && new Date(v.atualizado_em).getTime() == new Date(versao).getTime()) { mostrar("Sincronizado"); return; }   // nada mudou
   const { data, error } = await nuvem.from("dados").select("conteudo, atualizado_em").maybeSingle();
-  if (error) { status = "Sem conexão"; return; }
-  if (!data) return enviar();                                 // primeira vez: sobe o que já existe neste aparelho
+  if (error) { mostrar(msgErro(error)); return; }
+  if (!data) return enviar();
   versao = data.atualizado_em;
-  if (JSON.stringify(data.conteudo) != JSON.stringify(S)) { S = data.conteudo; localStorage.setItem("fin", JSON.stringify(S)); render(); }
-  status = "Sincronizado";
-  const el = $("st"); if (el) el.textContent = status;
+  S = data.conteudo; localStorage.setItem("fin", JSON.stringify(S)); render();
+  mostrar("Sincronizado");
 }
 
 async function entrar() {
@@ -304,7 +320,10 @@ async function criarConta() {
   else alert("Conta criada. Abra o e-mail que enviamos, confirme o cadastro e depois toque em Entrar.");
 }
 async function sair() {
-  await enviar(); await nuvem.auth.signOut();
+  await enviar();
+  // Se ainda sobrou alteração que não subiu, sair apagaria esses dados deste aparelho: pede confirmação.
+  if (localStorage.getItem("fin_pend") && !confirm("Há alterações que ainda NÃO foram enviadas para a nuvem (" + status + "). Se sair agora, elas serão perdidas. Sair mesmo assim?")) return;
+  await nuvem.auth.signOut();
   localStorage.removeItem("fin"); localStorage.removeItem("fin_pend");
   usuario = null; S = padrao(); render();
 }
