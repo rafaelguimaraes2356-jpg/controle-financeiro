@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1F3864">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" crossorigin="anonymous"></script>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Controle financeiro</title>
+<style>
+:root{--navy:#1F3864;--blue:#2F5597;--bg:#f3f5f9;--line:#e1e6f0;--mut:#657089;--ok:#1b7f5c;--warn:#b7791f;--bad:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#16213a;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:84px}
+main{max-width:560px;margin:0 auto;padding:0 14px 14px}
+.hero{background:var(--navy);color:#fff;margin:0 -14px 14px;padding:calc(env(safe-area-inset-top) + 16px) 18px 20px}
+.hero select{width:auto;background:#ffffff26;color:#fff;border:0;font-weight:700;padding:7px 10px;margin:0}
+.hero select option{color:#000}
+.hero p{margin:0;font-size:13px;opacity:.85}
+.hero .neg{color:#ffb4ab}
+.big{font-size:40px;font-weight:700;letter-spacing:-1px;margin:12px 0 2px}
+.sheet{background:#fff;border-radius:14px;padding:4px 14px 12px;margin-bottom:12px}
+.sheet h2{font-size:15px;margin:12px 0 4px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row:last-of-type{border-bottom:0}
+.row small{display:block;color:var(--mut);font-size:12px}
+.row b{white-space:nowrap}
+.neg{color:var(--bad)}.pos{color:var(--ok)}
+.bar{height:6px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%}
+label{display:block;font-size:12px;color:var(--mut);margin-top:10px}
+input,select,button{font:inherit;width:100%;padding:11px 12px;border:1px solid #cdd5e6;border-radius:8px;background:#fff;margin-top:3px}
+button{background:var(--blue);color:#fff;border:0;font-weight:700;margin-top:14px}
+button.sec{background:#e6ebf6;color:var(--navy)}
+button.x{width:auto;margin:0;padding:6px 11px;background:none;color:var(--bad);border:1px solid #ecc5c1;font-weight:400}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chart{display:flex;gap:4px;height:84px;margin:10px 0 2px}
+.chart div{flex:1;display:flex;align-items:flex-end;gap:1px}
+.chart i{flex:1;border-radius:2px 2px 0 0;min-height:1px}
+.lbl{display:flex;gap:4px;font-size:9px;color:var(--mut)}.lbl span{flex:1;text-align:center}
+.leg{font-size:12px;color:var(--mut);margin-top:6px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;margin:0;border-radius:0;background:none;color:var(--mut);font-size:12px;padding:13px 2px;border:0;font-weight:400}
+nav button.on{color:var(--navy);font-weight:700;box-shadow:inset 0 3px var(--navy)}
+.empty{color:var(--mut);padding:14px 0;text-align:center}
+</style>
+</head>
+<body>
+<main id="v"></main>
+<nav>
+  <button data-t="painel">Painel</button><button data-t="lancar">Lançar</button><button data-t="parcelas">Parcelas</button><button data-t="renda">Renda</button><button data-t="config">Ajustes</button>
+</nav>
+<script src="config.js"></script>
+<script>
+// ===== 1. DADOS =====
+// Tudo fica guardado no próprio aparelho (localStorage), na chave "fin".
+const MES = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+const NOMES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const CAMPOS = [["sal","Salário bruto"],["fam","Salário família"],["inss","INSS (desconto)"],["sind","Sindicato (desconto)"],["grat","Gratificação"],["extra","Outras rendas"],["d13","13º salário"],["fer","Férias"]];
+const doze = f => Array.from({length:12}, f);
+const padrao = () => ({
+  ano:2026, t1:"Pessoa 1", t2:"Pessoa 2", saldoInicial:0, meta:10,
+  cats:["Moradia:Fixa","Mercado:Variável","Educação:Fixa","Esportes e academia:Fixa","Contas da casa:Fixa","Telefonia:Fixa","Transporte:Variável","Saúde:Variável","Lazer e restaurantes:Variável","Vestuário:Variável","Assinaturas:Fixa","Juros e encargos:Variável","Outros:Variável"]
+        .map(s => ({n:s.split(":")[0], tipo:s.split(":")[1], orc:0})),
+  pags:["Cartão 1","Cartão 2","Pix / Débito","Dinheiro","Boleto"],
+  lanc:[], parc:[],
+  renda:{
+    t1: doze(() => ({sal:0,fam:0,inss:0,sind:0,grat:0,extra:0,d13:0,fer:0})),
+    t2: doze(() => ({sal:0,fam:0,inss:0,sind:0,grat:0,extra:0,d13:0,fer:0}))
+  }
+});
+let S = JSON.parse(localStorage.getItem("fin") || "null") || padrao();
+let tab = "painel", rt = "t1";
+let mes = new Date().getFullYear() == S.ano ? new Date().getMonth() : 0;   // mês selecionado (0 a 11)
+
+// ===== 2. CÁLCULOS (as fórmulas da planilha) =====
+const save = () => { localStorage.setItem("fin", JSON.stringify(S)); if (nuvem && usuario) agendarEnvio(); };
+const $ = id => document.getElementById(id);
+const soma = a => a.reduce((t,x) => t + x, 0);
+const R = v => v.toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const opts = (a, sel) => a.map(x => `<option ${x == sel ? "selected" : ""}>${esc(x)}</option>`).join("");
+
+const liquida = r => r.sal + r.fam - r.inss - r.sind + r.grat + r.extra + r.d13 + r.fer;
+const receita = m => liquida(S.renda.t1[m]) + liquida(S.renda.t2[m]);
+const dataMes = d => ({a:+d.slice(0,4), m:+d.slice(5,7) - 1});
+const lancMes = m => S.lanc.filter(l => { const x = dataMes(l.data); return x.a == S.ano && x.m == m; });
+
+// Parcelas: índice do mês (jan do ano = 1). Mesma lógica da aba Parcelas da planilha.
+const idx = p => { const x = dataMes(p.ini + "-01"); return (x.a - S.ano) * 12 + x.m + 1; };
+const parcMes = (p, m) => (m + 1 >= idx(p) && m + 1 <= idx(p) + p.n - 1) ? p.valor : 0;
+const restam = (p, m) => Math.max(0, idx(p) + p.n - 1 - Math.max(m + 1, idx(p) - 1));
+
+const gastoMes = m => soma(lancMes(m).map(l => l.valor)) + soma(S.parc.map(p => parcMes(p, m)));
+const porCat = (c, m) => soma(lancMes(m).filter(l => l.cat == c).map(l => l.valor)) + soma(S.parc.filter(p => p.cat == c).map(p => parcMes(p, m)));
+const porPag = (g, m) => soma(lancMes(m).filter(l => l.pag == g).map(l => l.valor)) + soma(S.parc.filter(p => p.pag == g).map(p => parcMes(p, m)));
+const saldos = () => { let ac = +S.saldoInicial || 0; return doze((_, m) => { const liq = receita(m) - gastoMes(m); ac += liq; return {liq, ac}; }); };
+
+// ===== 3. TELAS =====
+const mesSel = () => `<select onchange="mes=+this.value;render()">${NOMES.map((n,i) => `<option value="${i}" ${i == mes ? "selected" : ""}>${n} de ${S.ano}</option>`).join("")}</select>`;
+
+function vPainel() {
+  const sd = saldos(), rec = receita(mes), des = gastoMes(mes), liq = sd[mes].liq;
+  const aPagar = soma(S.parc.map(p => restam(p, mes) * p.valor));
+  const taxa = rec ? liq / rec * 100 : 0;
+  const mx = Math.max(1, ...doze((_, m) => Math.max(receita(m), gastoMes(m))));
+  const cats = S.cats.map(c => ({n:c.n, real:porCat(c.n, mes), orc:+c.orc || 0})).filter(c => c.real || c.orc);
+  const pags = S.pags.map(g => ({n:g, v:porPag(g, mes)})).filter(g => g.v);
+  return `<div class="hero">${mesSel()}
+    <div class="big ${liq < 0 ? "neg" : ""}">${R(liq)}</div><p>${liq < 0 ? "falta" : "sobra"} neste mês</p>
+    <div class="two" style="margin-top:14px"><p>Receita<br><b style="font-size:17px">${R(rec)}</b></p><p>Despesa<br><b style="font-size:17px">${R(des)}</b></p></div></div>
+  <div class="sheet">
+    <div class="row"><span>Saldo acumulado<small>saldo inicial de ${R(+S.saldoInicial || 0)}</small></span><b class="${sd[mes].ac < 0 ? "neg" : "pos"}">${R(sd[mes].ac)}</b></div>
+    <div class="row"><span>Taxa de poupança<small>meta de ${S.meta}%</small></span><b class="${taxa >= S.meta ? "pos" : ""}">${taxa.toFixed(1)}%</b></div>
+    <div class="row"><span>Parcelas a pagar<small>depois de ${NOMES[mes].toLowerCase()}</small></span><b>${R(aPagar)}</b></div>
+  </div>
+  <div class="sheet"><h2>Receita e despesa no ano</h2>
+    <div class="chart">${doze((_, m) => `<div><i style="height:${receita(m) / mx * 100}%;background:#1b7f5c"></i><i style="height:${gastoMes(m) / mx * 100}%;background:#b3261e"></i></div>`).join("")}</div>
+    <div class="lbl">${MES.map(m => `<span>${m}</span>`).join("")}</div>
+    <div class="leg">Verde: receita. Vermelho: despesa.</div></div>
+  <div class="sheet"><h2>Orçamento por categoria</h2>${cats.length ? cats.map(c => {
+    const p = c.orc ? c.real / c.orc : 0, cor = p > 1 ? "#b3261e" : p >= .8 ? "#b7791f" : "#1b7f5c";
+    return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(c.n)}</span><b>${R(c.real)}${c.orc ? " de " + R(c.orc) : ""}</b></div>${c.orc ? `<div class="bar"><i style="width:${Math.min(100, p * 100)}%;background:${cor}"></i></div>` : ""}</div>`;
+  }).join("") : `<div class="empty">Nenhum gasto neste mês. Toque em Lançar para começar.</div>`}</div>
+  ${pags.length ? `<div class="sheet"><h2>Por forma de pagamento</h2>${pags.map(g => `<div class="row"><span>${esc(g.n)}</span><b>${R(g.v)}</b></div>`).join("")}</div>` : ""}`;
+}
+
+function vLancar() {
+  const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const lista = lancMes(mes).sort((a, b) => b.data.localeCompare(a.data));
+  return `<div class="sheet"><h2>Novo lançamento</h2>
+    <label>Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01">
+    <label>Descrição</label><input id="ld">
+    <label>Categoria</label><select id="lc">${opts(S.cats.map(c => c.n))}</select>
+    <label>Forma de pagamento</label><select id="lp">${opts(S.pags)}</select>
+    <label>Data</label><input id="lt" type="date" value="${hoje}">
+    <button onclick="addLanc()">Salvar lançamento</button></div>
+  <div class="sheet"><h2>Lançamentos do mês</h2>${mesSel()}
+    ${lista.length ? lista.map(l => `<div class="row"><span>${esc(l.desc || l.cat)}<small>${l.data.split("-").reverse().join("/")}, ${esc(l.cat)}, ${esc(l.pag)}</small></span><span><b>${R(l.valor)}</b> <button class="x" onclick="delLanc(${l.id})">Excluir</button></span></div>`).join("") : `<div class="empty">Sem lançamentos neste mês.</div>`}</div>`;
+}
+
+function vParcelas() {
+  const ini = `${S.ano}-${String(mes + 1).padStart(2, "0")}`;
+  const tot = soma(S.parc.map(p => restam(p, mes) * p.valor));
+  return `<div class="sheet"><h2>Nova compra parcelada</h2>
+    <label>Descrição</label><input id="pd">
+    <div class="two"><div><label>Valor da parcela</label><input id="pv" type="number" inputmode="decimal" step="0.01"></div>
+    <div><label>Nº de parcelas</label><input id="pn" type="number" inputmode="numeric"></div></div>
+    <label>Mês da 1ª parcela</label><input id="pi" type="month" value="${ini}">
+    <label>Categoria</label><select id="pc">${opts(S.cats.map(c => c.n))}</select>
+    <label>Forma de pagamento</label><select id="pp">${opts(S.pags)}</select>
+    <button onclick="addParc()">Salvar parcelamento</button></div>
+  <div class="sheet"><h2>Parcelamentos</h2>${mesSel()}
+    ${S.parc.length ? S.parc.map(p => `<div class="row"><span>${esc(p.desc)}<small>${R(p.valor)} x ${p.n}, desde ${p.ini.split("-").reverse().join("/")}. Faltam ${restam(p, mes)}</small></span><span><b>${R(restam(p, mes) * p.valor)}</b> <button class="x" onclick="delParc(${p.id})">Excluir</button></span></div>`).join("") : `<div class="empty">Nenhuma compra parcelada.</div>`}
+    <div class="row"><b>Falta pagar depois de ${NOMES[mes].toLowerCase()}</b><b>${R(tot)}</b></div></div>`;
+}
+
+function vRenda() {
+  const r = S.renda[rt][mes];
+  return `<div class="sheet"><h2>Renda do mês</h2>
+    <label>Pessoa</label><select onchange="rt=this.value;render()"><option value="t1" ${rt == "t1" ? "selected" : ""}>${esc(S.t1)}</option><option value="t2" ${rt == "t2" ? "selected" : ""}>${esc(S.t2)}</option></select>
+    <label>Mês</label>${mesSel()}
+    ${CAMPOS.map(([k, n]) => `<label>${n}</label><input type="number" inputmode="decimal" step="0.01" value="${r[k] || ""}" onchange="S.renda['${rt}'][${mes}].${k}=+this.value;save();render()">`).join("")}
+    <div class="row"><b>Renda líquida</b><b>${R(liquida(r))}</b></div>
+    <button class="sec" onclick="copiarMeses()">Copiar este mês para todos os meses</button></div>`;
+}
+
+function vConfig() {
+  return `${conta()}<div class="sheet"><h2>Geral</h2>
+    <label>Ano de referência</label><input type="number" value="${S.ano}" onchange="S.ano=+this.value;save();render()">
+    <div class="two"><div><label>Pessoa 1</label><input value="${esc(S.t1)}" onchange="S.t1=this.value;save()"></div><div><label>Pessoa 2</label><input value="${esc(S.t2)}" onchange="S.t2=this.value;save()"></div></div>
+    <div class="two"><div><label>Saldo inicial (R$)</label><input type="number" step="0.01" value="${S.saldoInicial}" onchange="S.saldoInicial=+this.value;save()"></div><div><label>Meta de poupança (%)</label><input type="number" value="${S.meta}" onchange="S.meta=+this.value;save()"></div></div></div>
+  <div class="sheet"><h2>Categorias</h2>${S.cats.map((c, i) => `<div class="row" style="display:block"><input value="${esc(c.n)}" onchange="renomear('cats',${i},this.value)">
+    <div class="two"><select onchange="S.cats[${i}].tipo=this.value;save()">${opts(["Fixa", "Variável"], c.tipo)}</select><input type="number" inputmode="decimal" placeholder="Orçamento mensal" value="${c.orc || ""}" onchange="S.cats[${i}].orc=+this.value;save()"></div>
+    <button class="x" style="margin-top:8px" onclick="delItem('cats',${i})">Remover</button></div>`).join("")}
+    <button class="sec" onclick="addItem('cats')">Adicionar categoria</button></div>
+  <div class="sheet"><h2>Formas de pagamento</h2>${S.pags.map((g, i) => `<div class="row"><input value="${esc(g)}" onchange="renomear('pags',${i},this.value)"><button class="x" onclick="delItem('pags',${i})">Remover</button></div>`).join("")}
+    <button class="sec" onclick="addItem('pags')">Adicionar forma de pagamento</button></div>
+  <div class="sheet"><h2>Backup</h2><p class="leg">Os dados ficam só neste aparelho. Exporte um backup para guardar ou levar para outro celular.</p>
+    <button onclick="exportar()">Exportar backup</button>
+    <label>Importar backup</label><input type="file" accept=".json" onchange="importar(event)">
+    <button class="sec" onclick="zerar()">Apagar todos os dados</button></div>`;
+}
+
+// ===== 4. AÇÕES =====
+function addLanc() {
+  const valor = +$("lv").value, data = $("lt").value;
+  if (!valor || !data) return alert("Informe o valor e a data.");
+  S.lanc.push({id:Date.now(), data, valor, desc:$("ld").value.trim(), cat:$("lc").value, pag:$("lp").value});
+  const x = dataMes(data);
+  if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else mes = x.m;
+  save(); render();
+}
+const delLanc = id => { if (confirm("Excluir este lançamento?")) { S.lanc = S.lanc.filter(l => l.id != id); save(); render(); } };
+function addParc() {
+  const valor = +$("pv").value, n = parseInt($("pn").value), ini = $("pi").value;
+  if (!valor || !(n > 0) || !ini) return alert("Informe o valor da parcela, o número de parcelas e o mês da primeira.");
+  S.parc.push({id:Date.now(), desc:$("pd").value.trim() || "Compra parcelada", valor, n, ini, cat:$("pc").value, pag:$("pp").value});
+  save(); render();
+}
+const delParc = id => { if (confirm("Excluir este parcelamento?")) { S.parc = S.parc.filter(p => p.id != id); save(); render(); } };
+function copiarMeses() { const m0 = {...S.renda[rt][mes]}; S.renda[rt] = doze(() => ({...m0})); save(); render(); alert("Renda copiada para todos os meses."); }
+function renomear(lista, i, novo) {
+  novo = novo.trim(); if (!novo) return render();
+  const velho = lista == "cats" ? S.cats[i].n : S.pags[i], campo = lista == "cats" ? "cat" : "pag";
+  if (lista == "cats") S.cats[i].n = novo; else S.pags[i] = novo;
+  [...S.lanc, ...S.parc].forEach(x => { if (x[campo] == velho) x[campo] = novo; });
+  save();
+}
+function addItem(l) { if (l == "cats") S.cats.push({n:"Nova categoria", tipo:"Variável", orc:0}); else S.pags.push("Nova forma"); save(); render(); }
+function delItem(l, i) { if (confirm("Remover? Lançamentos antigos mantêm o nome.")) { S[l].splice(i, 1); save(); render(); } }
+function exportar() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], {type:"application/json"}));
+  a.download = "backup-financeiro.json"; a.click();
+}
+function importar(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try { S = JSON.parse(r.result); save(); render(); alert("Backup importado."); } catch (x) { alert("Arquivo inválido."); } };
+  r.readAsText(f);
+}
+function zerar() { if (confirm("Apagar TODOS os dados deste aparelho?")) { S = padrao(); save(); render(); } }
+
+// ===== NUVEM (Supabase): login e sincronização =====
+const configurado = !SUPABASE_URL.startsWith("COLE");
+const urlOk = /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(SUPABASE_URL);
+const nuvem = configurado && urlOk && window.supabase ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+// Se a configuração estiver errada, o app explica na tela em vez de falhar em silêncio.
+const aviso = !configurado ? "" : !urlOk ? "A SUPABASE_URL do arquivo config.js está incorreta. Ela deve ser parecida com https://abcdefghij.supabase.co (sem barra no final e sem /dashboard)." : !window.supabase ? "Não foi possível carregar a biblioteca do Supabase. Verifique a internet ou bloqueadores de anúncios." : "";
+let usuario = null, status = "", timer;
+
+// Marca "há alterações para enviar" e envia 0,8 s depois da última mudança.
+function agendarEnvio() { localStorage.setItem("fin_pend", "1"); clearTimeout(timer); timer = setTimeout(enviar, 800); }
+
+// Envia TODOS os dados deste aparelho para a nuvem (uma linha por usuário).
+async function enviar() {
+  if (!nuvem || !usuario) return;
+  const { error } = await nuvem.from("dados").upsert({ user_id: usuario.id, conteudo: S, atualizado_em: new Date().toISOString() });
+  if (error) status = "Falhou, vamos tentar de novo";
+  else { status = "Sincronizado"; localStorage.removeItem("fin_pend"); }
+  const el = $("st"); if (el) el.textContent = status;
+}
+
+// Busca os dados da nuvem e atualiza este aparelho.
+async function carregar() {
+  if (localStorage.getItem("fin_pend")) return enviar();   // ainda há alterações daqui que não subiram
+  const { data, error } = await nuvem.from("dados").select("conteudo").maybeSingle();
+  if (error) { status = "Sem conexão"; return; }
+  if (!data) return enviar();                               // primeira vez: sobe o que já existe neste aparelho
+  if (JSON.stringify(data.conteudo) != JSON.stringify(S)) { S = data.conteudo; localStorage.setItem("fin", JSON.stringify(S)); render(); }
+  status = "Sincronizado";
+}
+
+async function entrar() {
+  const { data, error } = await nuvem.auth.signInWithPassword({ email: $("em").value.trim(), password: $("se").value });
+  if (error) return alert("Não foi possível entrar: " + error.message);
+  usuario = data.user; await carregar(); render();
+}
+async function criarConta() {
+  const { data, error } = await nuvem.auth.signUp({ email: $("em").value.trim(), password: $("se").value });
+  if (error) return alert("Não foi possível criar a conta: " + error.message);
+  if (data.session) { usuario = data.user; await carregar(); render(); }
+  else alert("Conta criada. Abra o e-mail que enviamos, confirme o cadastro e depois toque em Entrar.");
+}
+async function sair() {
+  await enviar(); await nuvem.auth.signOut();
+  localStorage.removeItem("fin"); localStorage.removeItem("fin_pend");
+  usuario = null; S = padrao(); render();
+}
+async function iniciar() {
+  render();
+  if (!nuvem) return;                                       // sem Supabase configurado: o app funciona só neste aparelho
+  const { data } = await nuvem.auth.getSession();
+  usuario = data.session ? data.session.user : null;
+  render();
+  if (usuario) carregar();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && usuario) carregar(); });
+  addEventListener("online", () => { if (usuario) carregar(); });
+}
+
+const vLogin = () => `<div class="hero"><p>Controle financeiro</p><div class="big" style="font-size:30px">Entrar</div><p>Seus dados ficam na nuvem e aparecem em qualquer aparelho.</p></div>
+  <div class="sheet"><label>E-mail</label><input id="em" type="email" autocomplete="email">
+  <label>Senha (mínimo de 6 caracteres)</label><input id="se" type="password" autocomplete="current-password">
+  <button onclick="entrar()">Entrar</button><button class="sec" onclick="criarConta()">Criar conta</button></div>`;
+const conta = () => nuvem && usuario ? `<div class="sheet"><h2>Conta</h2><div class="row"><span>${esc(usuario.email)}<small>Sincronização</small></span><b id="st">${status || "—"}</b></div><button class="sec" onclick="sair()">Sair</button></div>` : "";
+
+// ===== 5. INÍCIO =====
+function render() {
+  if (aviso) { $("v").innerHTML = `<div class="sheet"><h2>Configuração</h2><p>${aviso}</p></div>`; return; }
+  const t = nuvem && !usuario ? "login" : tab;
+  $("v").innerHTML = {login:vLogin, painel:vPainel, lancar:vLancar, parcelas:vParcelas, renda:vRenda, config:vConfig}[t]();
+  document.querySelector("nav").style.display = t == "login" ? "none" : "flex";
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.t == t));
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.t; render(); scrollTo(0, 0); });
+iniciar();
+
+// ===== 6. APP INSTALÁVEL E OFFLINE =====
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
