@@ -122,6 +122,13 @@ details.sheet summary .tot{float:right;font-weight:700}
 .tabs{display:flex;gap:6px;margin:12px 0}.tabs button{flex:1;margin:0;padding:10px 4px;font-size:13px;background:#e6ebf6;color:#1F3864;font-weight:600}.tabs button.on{background:#1F3864;color:#fff}
 body.app .tabs button{background:#e6ebf6;color:#1F3864}body.app .tabs button.on{background:#1F3864;color:#fff}
 .sheet h2 .tot{float:right;font-weight:700}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.pc{min-width:0}.pc h3{margin:6px 0 4px;font-size:15px;color:#1F3864}.pc.off h3{opacity:.55}
+.pc label{font-size:11.5px;margin-top:8px}.pc input{padding:8px;font-size:14px}
+.pc button.sm{margin:0;padding:6px 8px;font-size:12.5px}
+.pc .liq{display:flex;justify-content:space-between;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px}.pc .liq b{font-size:13px}
+.mm{display:grid;grid-template-columns:.9fr 1fr 1fr 1.1fr;gap:4px;padding:9px 4px;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer}.mm span:not(:first-child),.mm b{text-align:right}
+.mm.cab{cursor:default;font-weight:700;color:#1F3864;font-size:12px}.mm.sel{background:#e3eeff;border-radius:6px;font-weight:700}
 </style>
 </head>
 <body>
@@ -180,6 +187,16 @@ const save = () => { localStorage.setItem("fin", JSON.stringify(S)); if (nuvem &
 const $ = id => document.getElementById(id);
 const soma = a => a.reduce((t,x) => t + x, 0);
 const R = v => v.toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
+// Campos de dinheiro com máscara: você digita só os números e o app põe o ponto e a vírgula (187425 vira 1.874,25).
+const fm = v => +v ? (+v).toLocaleString("pt-BR", {minimumFractionDigits:2, maximumFractionDigits:2}) : "";   // número -> texto do campo ("" se zero)
+const lerMoeda = s => { s = String(s ?? "").trim(); if (!s) return 0; return s.includes(",") ? (+s.replace(/\./g, "").replace(",", ".") || 0) : (+s || 0); };   // texto do campo -> número
+function mascara(el) {
+  const neg = el.dataset.neg && /^\s*-/.test(el.value);
+  let d = el.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  if (!d) { el.value = neg ? "-" : ""; return; }
+  d = d.padStart(3, "0");
+  el.value = (neg ? "-" : "") + d.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + d.slice(-2);
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const opts = (a, sel) => a.map(x => `<option ${x == sel ? "selected" : ""}>${esc(x)}</option>`).join("");
 
@@ -257,6 +274,7 @@ function vPainel() {
 }
 
 let fCat = "", fPag = "", ordem = "data";   // filtros e ordem da lista "Despesas do mês"
+let abDesp = false;   // cartão "Despesas do mês" aberto? (começa recolhido: a aba mostra só o Lançar despesa)
 let visao = "lista";  // o que a aba Despesas mostra no cartão do mês: "lista" (lançamentos), "cat" (por categoria) ou "pag" (por pagamento)
 let pre = null;       // sugestão ao abrir Despesas pelo bloco de poupança: {c: categoria, v: quanto falta, dt: data}
 let edit = null;      // lançamento em edição: {t:"l"|"p", id}
@@ -280,7 +298,7 @@ function vDespesas() {
   if (edit) { const o = (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id); if (o) ed = edit.t == "l" ? {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.data, n:1, min:ANO_MIN + "-01-01"} : {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.ini + "-01", n:o.n, min:o.ini < ANO_MIN + "-01" ? o.ini + "-01" : ANO_MIN + "-01-01"}; else edit = null; }
   const pr = !ed && pre ? pre : null; pre = null;                          // usa a sugestão uma vez só
   const form = `<h2>${ed ? "Editar lançamento" : "Lançar despesa"}</h2>
-    <label id="lvl">Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01" value="${ed ? ed.v : pr ? pr.v : ""}">
+    <label id="lvl">Valor (R$)</label><input id="lv" class="mon" inputmode="numeric" autocomplete="off" placeholder="0,00" value="${fm(ed ? ed.v : pr ? pr.v : 0)}" oninput="mascara(this);dicaInv()">
     <label>Descrição</label><input id="ld" value="${ed ? esc(ed.d) : ""}">
     <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n), ed ? ed.c : pr && pr.c)}</select>
     <label>Forma de pagamento</label><select id="lp">${opts(S.pags, ed && ed.g)}</select>
@@ -304,32 +322,43 @@ function vDespesas() {
     ${tot > 0.005 ? `<div class="row"><span>Falta pagar depois de ${NOMES[mes].toLowerCase()}<small>parcelas que ainda vão cair nos próximos meses</small></span><b>${R(tot)}</b></div>` : ""}`;
   return `${msgInv ? `<div class="msg">${esc(msgInv)}</div>` : ""}
   <div class="sheet${ed ? " edit" : ""}">${form}</div>
-  <div class="sheet"><h2>Despesas do mês${fc || fg ? " <em class=\"tag\">filtrado</em>" : ""} <span class="tot">${R(gastoMes(mes))}</span></h2>${mesSel()}
+  <details class="sheet" ${abDesp ? "open" : ""} ontoggle="abDesp=this.open"><summary>Despesas do mês${fc || fg ? " <em class=\"tag\">filtrado</em>" : ""} <span class="tot">${R(gastoMes(mes))}</span></summary>${mesSel()}
     <div class="tabs">${[["lista", "Lançamentos"], ["cat", "Categoria"], ["pag", "Pagamento"]].map(([k, n]) => `<button class="${visao == k ? "on" : ""}" onclick="visao='${k}';render()">${n}</button>`).join("")}</div>
-    ${visao == "cat" ? `<p class="leg">Quanto você gastou em cada categoria, comparado com o orçamento.</p>` + corpoCat : visao == "pag" ? `<p class="leg">Quanto foi gasto em cada forma de pagamento.</p>` + corpoPag : corpoLista}</div>`;
+    ${visao == "cat" ? `<p class="leg">Quanto você gastou em cada categoria, comparado com o orçamento.</p>` + corpoCat : visao == "pag" ? `<p class="leg">Quanto foi gasto em cada forma de pagamento.</p>` + corpoPag : corpoLista}</details>`;
 
 }
 
+let abRec = false, abMes = false;   // seções da aba Receita que estão abertas
+// Digitou um valor na receita: guarda e atualiza o líquido na hora. A tela só é redesenhada quando você sai dos campos,
+// para o teclado não fechar entre um campo e outro.
+function edRenda(k, campo, v) {
+  S.renda[k][mes][campo] = +v; save();
+  const e = $("lq" + k); if (e) e.textContent = R(liquida(S.renda[k][mes]));
+  setTimeout(() => { const t = (document.activeElement || {}).tagName || ""; if (!/INPUT|SELECT|TEXTAREA/.test(t)) render(); }, 250);
+}
 function vRenda() {
-  const r = S.renda[rt][mes];
-  const on = ativa(rt);
   const pessoa = k => `<div class="row"><span>${esc(S[k])}${ativa(k) ? "" : "<small>renda desativada: não entra na receita</small>"}</span><b>${R(liquida(S.renda[k][mes]))}</b></div>`;
   const resumo = `<div class="sheet"><h2>Resumo da receita</h2>
     <div class="row"><span>Receita de ${NOMES[mes].toLowerCase()}<small>soma das rendas ativas</small></span><b class="pos">${R(receita(mes))}</b></div>
     ${pessoa("t1")}${pessoa("t2")}
     <div class="row"><span>Receita do ano de ${S.ano}</span><b>${R(soma(doze((_, m) => receita(m))))}</b></div></div>`;
-  const form = `<div class="sheet"><h2>Receita do mês</h2>
-    <label>Pessoa</label><select onchange="rt=this.value;render()"><option value="t1" ${rt == "t1" ? "selected" : ""}>${esc(S.t1)}${ativa("t1") ? "" : " (desativada)"}</option><option value="t2" ${rt == "t2" ? "selected" : ""}>${esc(S.t2)}${ativa("t2") ? "" : " (desativada)"}</option></select>
-    <p class="leg">${on ? "Esta renda está ativa: entra na receita do painel." : "Esta renda está desativada: os valores ficam guardados, mas não entram na receita."}</p>
-    <button class="${on ? "sec" : ""}" style="margin-top:6px" onclick="alternarRenda('${rt}')">${on ? "Desativar a renda de " : "Ativar a renda de "}${esc(S[rt])}</button>
+  const coluna = k => { const r = S.renda[k][mes], on = ativa(k);
+    return `<div class="pc${on ? "" : " off"}"><h3>${esc(S[k])}</h3>
+      <button class="${on ? "sec" : ""} sm" onclick="alternarRenda('${k}')">${on ? "Desativar" : "Ativar renda"}</button>
+      ${CAMPOS.map(([c, n]) => `<label>${n}</label><input class="mon" inputmode="numeric" autocomplete="off" placeholder="0,00" value="${fm(r[c])}" oninput="mascara(this)" onchange="edRenda('${k}','${c}',lerMoeda(this.value))">`).join("")}
+      <div class="liq"><span>Líquido</span><b id="lq${k}">${R(liquida(r))}</b></div></div>`; };
+  const form = `<details class="sheet" ${abRec ? "open" : ""} ontoggle="abRec=this.open"><summary>Receita do mês <span class="tot">${R(receita(mes))}</span></summary>
     <label>Mês</label>${mesSel()}
-    ${CAMPOS.map(([k, n]) => `<label>${n}</label><input type="number" inputmode="decimal" step="0.01" value="${r[k] || ""}" onchange="S.renda['${rt}'][${mes}].${k}=+this.value;save();render()">`).join("")}
-    <div class="row"><b>Renda líquida</b><b>${R(liquida(r))}</b></div>
-    ${mes < 11 ? `<button class="sec" onclick="copiarMeses(true)">Copiar para os meses seguintes (${NOMES[mes + 1].toLowerCase()} a dezembro)</button>` : ""}
-    <button class="sec" onclick="copiarMeses(false)">Copiar este mês para todos os meses</button></div>`;
-  const meses = `<div class="sheet"><h2>Mês a mês: ${esc(S[rt])}</h2><p class="leg">Líquido de cada mês. Toque num mês para editar.</p>
-    ${doze((_, m) => `<div class="row" style="cursor:pointer;${m == mes ? "font-weight:700;color:#1F3864" : ""}" onclick="mes=${m};render();scrollTo(0,0)"><span>${NOMES[m]}${m == mes ? " (editando)" : ""}</span><b>${R(liquida(S.renda[rt][m]))}</b></div>`).join("")}
-    <div class="row"><b>Total do ano</b><b>${R(soma(doze((_, m) => liquida(S.renda[rt][m]))))}</b></div></div>`;
+    <div class="cols2">${coluna("t1")}${coluna("t2")}</div>
+    <p class="leg">Os valores valem para o mês escolhido. Renda desativada fica guardada, mas não entra na receita.</p>
+    ${mes < 11 ? `<button class="sec" onclick="copiarMeses(true)">Repetir ${NOMES[mes].toLowerCase()} até dezembro</button>` : ""}
+    <button class="sec" onclick="copiarMeses(false)">Repetir ${NOMES[mes].toLowerCase()} em todos os meses</button></details>`;
+  const lin = (n, x, y, t, sel, m) => `<div class="mm${sel ? " sel" : ""}"${m === undefined ? "" : ` onclick="mes=${m};abRec=true;render();scrollTo(0,0)"`}><span>${n}</span><span>${x}</span><span>${y}</span><b>${t}</b></div>`;
+  const meses = `<details class="sheet" ${abMes ? "open" : ""} ontoggle="abMes=this.open"><summary>Todos os meses</summary>
+    <p class="leg">Líquido de cada pessoa em cada mês. Toque num mês para abrir os valores dele.</p>
+    <div class="mm cab"><span>Mês</span><span>${esc(S.t1)}</span><span>${esc(S.t2)}</span><b>Receita</b></div>
+    ${doze((_, m) => lin(NOMES[m].slice(0, 3), R(liquida(S.renda.t1[m])), R(liquida(S.renda.t2[m])), R(receita(m)), m == mes, m)).join("")}
+    ${lin("Ano", R(soma(doze((_, m) => liquida(S.renda.t1[m])))), R(soma(doze((_, m) => liquida(S.renda.t2[m])))), R(soma(doze((_, m) => receita(m)))), false)}</details>`;
   return resumo + form + meses;
 }
 
@@ -337,11 +366,11 @@ function vConfig() {
   return `${conta()}${meuPerfil()}<div class="sheet"><h2>Geral</h2>
     <label>Ano de referência</label><input type="number" min="${ANO_MIN}" max="${ANO_MAX}" value="${S.ano}" onchange="S.ano=Math.min(ANO_MAX,Math.max(ANO_MIN,+this.value||ANO_MIN));save();render()">
     <div class="two"><div><label>Pessoa 1</label><input value="${esc(S.t1)}" onchange="S.t1=this.value;save()"></div><div><label>Pessoa 2</label><input value="${esc(S.t2)}" onchange="S.t2=this.value;save()"></div></div>
-    <div class="two"><div><label>Saldo de partida (R$)</label><input type="number" step="0.01" value="${S.saldoInicial}" onchange="S.saldoInicial=+this.value;save()"></div><div><label>Meta de poupança (% da receita)</label><input type="number" value="${S.meta}" onchange="S.meta=+this.value;save()"></div></div>
+    <div class="two"><div><label>Saldo de partida (R$)</label><input class="mon" data-neg="1" inputmode="numeric" autocomplete="off" placeholder="0,00" value="${fm(S.saldoInicial)}" oninput="mascara(this)" onchange="S.saldoInicial=lerMoeda(this.value);save()"></div><div><label>Meta de poupança (% da receita)</label><input type="number" value="${S.meta}" onchange="S.meta=+this.value;save()"></div></div>
     <p class="leg">Saldo de partida: quanto você já tinha guardado em 01/01/${ANO_MIN}. É opcional e você só mexe uma vez. Daí em diante o saldo inicial de cada mês é calculado sozinho, pelo saldo do mês anterior.</p>
     <p class="leg">Meta de poupança: quanto da receita do mês você quer investir. Os lançamentos nas categorias marcadas como investimento (abaixo) contam para ela e saem do saldo.</p></div>
   <div class="sheet"><h2>Categorias</h2>${S.cats.map((c, i) => `<div class="row" style="display:block"><input value="${esc(c.n)}" onchange="renomear('cats',${i},this.value)">
-    <div class="two"><select onchange="S.cats[${i}].tipo=this.value;save()">${opts(["Fixa", "Variável"], c.tipo)}</select><input type="number" inputmode="decimal" placeholder="Orçamento mensal" value="${c.orc || ""}" onchange="S.cats[${i}].orc=+this.value;save()"></div>
+    <div class="two"><select onchange="S.cats[${i}].tipo=this.value;save()">${opts(["Fixa", "Variável"], c.tipo)}</select><input class="mon" inputmode="numeric" autocomplete="off" placeholder="Orçamento mensal (0,00)" value="${fm(c.orc)}" oninput="mascara(this)" onchange="S.cats[${i}].orc=lerMoeda(this.value);save()"></div>
     <label class="chk"><input type="checkbox" ${c.inv ? "checked" : ""} onchange="S.cats[${i}].inv=this.checked;save()"> Conta como investimento (poupança)</label>
     <button class="x" style="margin-top:8px" onclick="delItem('cats',${i})">Remover</button></div>`).join("")}
     <button class="sec" onclick="addItem('cats')">Adicionar categoria</button></div>
@@ -366,7 +395,7 @@ function dicaInv() {
   const el = $("dica"), lc = $("lc"); if (!el || !lc) return;
   const inv = invCat(lc.value);
   $("boxp").style.display = inv ? "none" : "";                              // investimento não parcela
-  const n = inv ? 1 : Math.max(1, parseInt($("ln").value) || 1), v = +$("lv").value || 0;
+  const n = inv ? 1 : Math.max(1, parseInt($("ln").value) || 1), v = lerMoeda($("lv").value);
   $("lvl").textContent = n > 1 ? "Valor de cada parcela (R$)" : "Valor (R$)";
   $("ltl").textContent = n > 1 ? "Data da 1ª parcela" : "Data";
   const x = dataMes($("lt").value || "");
@@ -381,7 +410,7 @@ function dicaInv() {
   el.textContent = !meta ? "Defina a meta de poupança em Ajustes." : falta > 0.005 ? "Faltam " + R(falta) + " para a meta de " + nome + "." : "A meta de " + nome + " já foi batida.";
 }
 function addLanc() {
-  const valor = +$("lv").value, data = $("lt").value;
+  const valor = lerMoeda($("lv").value), data = $("lt").value;
   const velho = edit ? (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id) : null;
   if (!valor || !data) return alert("Informe o valor e a data.");
   const iniAntiga = velho && edit.t == "p" ? velho.ini : null;             // compra antiga pode começar antes de 2027: mantém ao editar
@@ -419,12 +448,11 @@ function alternarRenda(k) { S.ativo = {...(S.ativo || {}), [k]: !ativa(k)}; save
 const delLanc = id => { if (confirm("Excluir este lançamento?")) { msgInv = ""; if (edit && edit.id == id) edit = null; S.lanc = S.lanc.filter(l => l.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
 const delParc = id => { const p = S.parc.find(x => x.id == id); if (p && confirm("Excluir a compra \"" + p.desc + "\" (" + p.n + " parcelas de " + R(p.valor) + ")? Isso apaga todas as parcelas, passadas e futuras.")) { if (edit && edit.id == id) edit = null; S.parc = S.parc.filter(p => p.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
 function copiarMeses(soSeguintes) {
-  const de = soSeguintes ? mes + 1 : 0, nome = S[rt];
-  const aviso = soSeguintes ? "Copiar os valores de " + NOMES[mes].toLowerCase() + " para " + NOMES[de].toLowerCase() + " a dezembro de " + nome + "? Os valores desses meses serão substituídos."
-    : "Copiar os valores de " + NOMES[mes].toLowerCase() + " para todos os meses de " + nome + "? Os valores dos outros meses serão substituídos.";
+  const de = soSeguintes ? mes + 1 : 0, quem = S.t1 + " e " + S.t2;
+  const aviso = soSeguintes ? "Repetir os valores de " + NOMES[mes].toLowerCase() + " (" + quem + ") de " + NOMES[de].toLowerCase() + " até dezembro? Os valores desses meses serão substituídos."
+    : "Repetir os valores de " + NOMES[mes].toLowerCase() + " (" + quem + ") em todos os meses? Os valores dos outros meses serão substituídos.";
   if (!confirm(aviso)) return;
-  const m0 = {...S.renda[rt][mes]};
-  S.renda[rt] = S.renda[rt].map((x, k) => k < de || k == mes ? x : {...m0});
+  for (const k of ["t1", "t2"]) { const m0 = {...S.renda[k][mes]}; S.renda[k] = S.renda[k].map((x, i) => i < de || i == mes ? x : {...m0}); }
   save(); render();
 }
 function renomear(lista, i, novo) {
