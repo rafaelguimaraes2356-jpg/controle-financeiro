@@ -103,6 +103,19 @@ body.app .lbl span.sel{color:var(--fundo)}
 .prow .txv{color:#7fd0ff;font-size:15px}.prow .txv.pos{color:#8ee6bd}
 @media (max-width:380px){.prow .lg{display:none}.prow .pp{display:inline-block}.prow .pp::first-letter{text-transform:uppercase}.hero .top select{font-size:14px;padding:7px 8px;max-width:58%}.pill{font-size:11.5px;padding:6px 9px}.pill b{font-size:12px}}
 .ic{flex:none}
+.tag{font-style:normal;font-size:11px;font-weight:600;background:#e3eeff;color:#1F3864;border-radius:8px;padding:1px 7px;margin-left:4px;vertical-align:middle}
+.sheet.edit{box-shadow:0 0 0 2px var(--acc)}
+button.x.ed,body.app button.x.ed{color:#1F3864;border-color:#c5d3ee}
+.acts{display:flex;flex-direction:column;align-items:flex-end;gap:6px}.bt{display:flex;gap:6px}
+button,.cd.lk{transition:transform .08s ease,filter .08s ease,background-color .2s ease}
+button:active,.cd.lk:active{transform:scale(.96);filter:brightness(.85)}
+button:disabled{cursor:default;filter:none;transform:none}
+button.busy{opacity:.75;animation:pisca 1s ease-in-out infinite}
+@keyframes pisca{50%{opacity:.45}}
+button.okb,body.app button.okb{background:#1b7f5c;color:#fff}
+button.errb,body.app button.errb{background:#b3261e;color:#fff}
+.cd.lk{cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
+.cd.lk::after{content:"\203A";position:absolute;right:12px;top:8px;font-size:22px;line-height:1;opacity:.7}
 </style>
 </head>
 <body>
@@ -219,8 +232,8 @@ function vPainel() {
   return `<div class="hero"><div class="top">${mesSel()}
       <span class="pill">Saldo inicial: <b class="${ini < 0 ? "neg" : ""}">${R(ini)}</b></span></div>
     <div class="cards">
-      <div class="col"><div class="cd"><p>${seta("#8ee6bd", "M3 17l6-6 4 4 8-8M15 7h6v6")} Receita</p><b>${R(rec)}</b></div>
-        <div class="cd"><p>${seta("#ff9a90", "M3 7l6 6 4-4 8 8M15 17h6v-6")} Despesa</p><b>${R(des)}</b></div></div>
+      <div class="col"><div class="cd lk" role="button" tabindex="0" onclick="tab='renda';msgInv='';render();scrollTo(0,0)"><p>${seta("#8ee6bd", "M3 17l6-6 4 4 8-8M15 7h6v6")} Receita</p><b>${R(rec)}</b></div>
+        <div class="cd lk" role="button" tabindex="0" onclick="tab='despesas';msgInv='';render();scrollTo(0,0)"><p>${seta("#ff9a90", "M3 7l6 6 4-4 8 8M15 17h6v-6")} Despesa</p><b>${R(des)}</b></div></div>
       <div class="cd sal"><p>Saldo</p><div class="big ${sal < 0 ? "neg" : "pos"}">${R(sal)}</div></div>
     </div>
     <div class="cd pstrip"><div class="prow"><span><span class="lg">Taxa de </span><span class="pp">poupança</span> <b class="txv ${metaP && taxa >= metaP ? "pos" : ""}">${taxa.toFixed(1).replace(".", ",")}%</b></span><span>meta ${metaP}% = ${R(metaR)}</span></div>
@@ -237,6 +250,7 @@ function vPainel() {
     <div class="lbl vals">${doze((_, m) => `<span>${gastoMes(m) ? k(gastoMes(m)) : "·"}</span>`).join("")}</div>`;
 }
 
+let edit = null;      // lançamento em edição: {t:"l"|"p", id}
 let msgInv = "";      // aviso mostrado na aba Despesas depois de lançar um investimento
 function vDespesas() {
   const hoje0 = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -253,25 +267,25 @@ function vDespesas() {
     return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(c.n)}</span><b>${R(c.real)}${c.orc ? " de " + R(c.orc) : ""}</b></div>${c.orc ? `<div class="bar"><i style="width:${Math.min(100, p * 100)}%;background:${cor}"></i></div>` : ""}</div>`;
   }).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}</details>`;
   const secPag = `<details class="sheet"><summary>Por forma de pagamento</summary>${pags.length ? pags.map(g => `<div class="row"><span>${esc(g.n)}</span><b>${R(g.v)}</b></div>`).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}</details>`;
-  const form = `<h2>Lançar despesa</h2>
-    <label id="lvl">Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01">
-    <label>Descrição</label><input id="ld">
-    <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n))}</select>
-    <label>Forma de pagamento</label><select id="lp">${opts(S.pags)}</select>
-    <label id="ltl">Data</label><input id="lt" type="date" min="${ANO_MIN}-01-01" value="${hoje}" onchange="dicaInv()">
-    <div id="boxp"><label>Parcelas (1 = gasto único)</label><input id="ln" type="number" inputmode="numeric" min="1" max="120" step="1" value="1" oninput="dicaInv()"></div>
+  let ed = null;
+  if (edit) { const o = (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id); if (o) ed = edit.t == "l" ? {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.data, n:1, min:ANO_MIN + "-01-01"} : {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.ini + "-01", n:o.n, min:o.ini < ANO_MIN + "-01" ? o.ini + "-01" : ANO_MIN + "-01-01"}; else edit = null; }
+  const form = `<h2>${ed ? "Editar lançamento" : "Lançar despesa"}</h2>
+    <label id="lvl">Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01" value="${ed ? ed.v : ""}">
+    <label>Descrição</label><input id="ld" value="${ed ? esc(ed.d) : ""}">
+    <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n), ed && ed.c)}</select>
+    <label>Forma de pagamento</label><select id="lp">${opts(S.pags, ed && ed.g)}</select>
+    <label id="ltl">Data</label><input id="lt" type="date" min="${ed ? ed.min : ANO_MIN + "-01-01"}" value="${ed ? ed.dt : hoje}" onchange="dicaInv()">
+    <div id="boxp"><label>Parcelas (1 = gasto único)</label><input id="ln" type="number" inputmode="numeric" min="1" max="120" step="1" value="${ed ? ed.n : 1}" oninput="dicaInv()"></div>
     <p class="leg" id="dica"></p>
-    <button onclick="addLanc()">Salvar lançamento</button>`;
+    ${ed ? `<button onclick="addLanc()">Salvar alterações</button><button class="sec" onclick="edit=null;render()">Cancelar</button>` : `<button onclick="addLanc()">Salvar lançamento</button>`}`;
   return `${msgInv ? `<div class="msg">${esc(msgInv)}</div>` : ""}
-  <div class="sheet">${form}</div>
+  <div class="sheet${ed ? " edit" : ""}">${form}</div>
   <div class="sheet"><h2>Despesas do mês</h2>${mesSel()}
-    ${lista.map(l => `<div class="row"><span>${esc(l.desc || l.cat)}<small>${l.data.split("-").reverse().join("/")}, ${esc(l.cat)}${invCat(l.cat) ? " (investimento)" : ""}, ${esc(l.pag)}</small></span><span><b>${R(l.valor)}</b> <button class="x" onclick="delLanc(${l.id})">Excluir</button></span></div>`).join("")}
-    ${doMes.map(p => `<div class="row"><span>${esc(p.desc)}<small>parcela ${mes + 2 - idx(p)} de ${p.n}, ${esc(p.cat)}${invCat(p.cat) ? " (investimento)" : ""}, ${esc(p.pag)}</small></span><b>${R(p.valor)}</b></div>`).join("")}
-    ${lista.length || doMes.length ? `<div class="row"><b>Total de despesas</b><b>${R(gastoMes(mes))}</b></div>${inv ? `<div class="row"><b>Investido no mês</b><b>${R(inv)}</b></div>` : ""}` : `<div class="empty">Sem despesas neste mês.</div>`}</div>
-  ${secCat}${secPag}
-  <div class="sheet"><h2>Compras parceladas</h2>
-    ${S.parc.length ? S.parc.map(p => `<div class="row"><span>${esc(p.desc)}<small>${R(p.valor)} x ${p.n}, desde ${p.ini.split("-").reverse().join("/")}. Faltam ${restam(p, mes)}</small></span><span><b>${R(restam(p, mes) * p.valor)}</b> <button class="x" onclick="delParc(${p.id})">Excluir</button></span></div>`).join("") : `<div class="empty">Nenhuma compra parcelada.</div>`}
-    <div class="row"><b>Falta pagar depois de ${NOMES[mes].toLowerCase()}</b><b>${R(tot)}</b></div></div>`;
+    ${lista.map(l => `<div class="row"><span>${esc(l.desc || l.cat)}<small>${l.data.split("-").reverse().join("/")}, ${esc(l.cat)}${invCat(l.cat) ? " (investimento)" : ""}, ${esc(l.pag)}</small></span><span class="acts"><b>${R(l.valor)}</b><span class="bt"><button class="x ed" onclick="editarItem('l',${l.id})">Editar</button><button class="x" onclick="delLanc(${l.id})">Excluir</button></span></span></div>`).join("")}
+    ${doMes.map(p => `<div class="row"><span>${esc(p.desc)} <em class="tag">parcelado</em><small>parcela ${mes + 2 - idx(p)} de ${p.n}${restam(p, mes) ? ", faltam " + restam(p, mes) : ", última"} · total ${R(p.valor * p.n)}, ${esc(p.cat)}${invCat(p.cat) ? " (investimento)" : ""}, ${esc(p.pag)}</small></span><span class="acts"><b>${R(p.valor)}</b><span class="bt"><button class="x ed" onclick="editarItem('p',${p.id})">Editar</button><button class="x" onclick="delParc(${p.id})">Excluir</button></span></span></div>`).join("")}
+    ${lista.length || doMes.length ? `<div class="row"><b>Total de despesas</b><b>${R(gastoMes(mes))}</b></div>${inv ? `<div class="row"><b>Investido no mês</b><b>${R(inv)}</b></div>` : ""}` : `<div class="empty">Sem despesas neste mês.</div>`}
+    ${tot > 0.005 ? `<div class="row"><span>Falta pagar depois de ${NOMES[mes].toLowerCase()}<small>parcelas que ainda vão cair nos próximos meses</small></span><b>${R(tot)}</b></div>` : ""}</div>
+  ${secCat}${secPag}`;
 }
 
 function vRenda() {
@@ -346,24 +360,35 @@ function dicaInv() {
 }
 function addLanc() {
   const valor = +$("lv").value, data = $("lt").value;
+  const velho = edit ? (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id) : null;
   if (!valor || !data) return alert("Informe o valor e a data.");
-  if (+data.slice(0, 4) < ANO_MIN) return alert("O app começa em janeiro de " + ANO_MIN + ". Escolha uma data a partir de 01/01/" + ANO_MIN + ".");
+  const iniAntiga = velho && edit.t == "p" ? velho.ini : null;             // compra antiga pode começar antes de 2027: mantém ao editar
+  if (+data.slice(0, 4) < ANO_MIN && !(iniAntiga && data.slice(0, 7) == iniAntiga)) return alert("O app começa em janeiro de " + ANO_MIN + ". Escolha uma data a partir de 01/01/" + ANO_MIN + ".");
   const cat = $("lc").value, n = invCat(cat) ? 1 : (isNaN(parseInt($("ln").value)) ? 1 : parseInt($("ln").value));
   if (n < 1 || n > 120) return alert("O número de parcelas deve ficar entre 1 e 120.");
-  const x = dataMes(data);
+  const x = dataMes(data), desc = $("ld").value.trim(), pag = $("lp").value;
   msgInv = "";
-  if (n > 1) {                                                             // compra parcelada: valor = cada parcela, começa no mês da data
-    S.parc.push({id:Date.now(), desc:$("ld").value.trim() || "Compra parcelada", valor, n, ini:data.slice(0, 7), cat, pag:$("lp").value});
-    if (x.a == S.ano) { mes = x.m; per = null; }
-    save(); render(); return;
+  const mesmo = velho && ((edit.t == "p") == (n > 1));                    // mesmo tipo: edita no lugar, com o mesmo id
+  if (velho && !mesmo) {                                                   // mudou de único para parcelado (ou o contrário): troca o registro
+    if (edit.t == "l") S.lanc = S.lanc.filter(l => l.id != velho.id); else S.parc = S.parc.filter(q => q.id != velho.id);
+    (S.apagados = S.apagados || []).push(velho.id);
   }
-  S.lanc.push({id:Date.now(), data, valor, desc:$("ld").value.trim(), cat, pag:$("lp").value});
-  if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = avisoInv($("lc").value, x.m); }
-  save(); render();
+  const id = mesmo ? velho.id : Date.now();
+  if (n > 1) {                                                             // compra parcelada: valor = cada parcela, começa no mês da data
+    const novo = {id, desc: desc || "Compra parcelada", valor, n, ini:data.slice(0, 7), cat, pag};
+    if (mesmo) S.parc = S.parc.map(q => q.id == id ? novo : q); else S.parc.push(novo);
+    if (x.a == S.ano) { mes = x.m; per = null; }
+  } else {
+    const novo = {id, data, valor, desc, cat, pag};
+    if (mesmo) S.lanc = S.lanc.map(l => l.id == id ? novo : l); else S.lanc.push(novo);
+    if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = avisoInv(cat, x.m); }
+  }
+  edit = null; save(); render();
 }
+function editarItem(t, id) { edit = {t, id}; msgInv = ""; render(); scrollTo(0, 0); }
 function alternarRenda(k) { S.ativo = {...(S.ativo || {}), [k]: !ativa(k)}; save(); render(); }
-const delLanc = id => { if (confirm("Excluir este lançamento?")) { msgInv = ""; S.lanc = S.lanc.filter(l => l.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
-const delParc = id => { if (confirm("Excluir este parcelamento?")) { S.parc = S.parc.filter(p => p.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
+const delLanc = id => { if (confirm("Excluir este lançamento?")) { msgInv = ""; if (edit && edit.id == id) edit = null; S.lanc = S.lanc.filter(l => l.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
+const delParc = id => { const p = S.parc.find(x => x.id == id); if (p && confirm("Excluir a compra \"" + p.desc + "\" (" + p.n + " parcelas de " + R(p.valor) + ")? Isso apaga todas as parcelas, passadas e futuras.")) { if (edit && edit.id == id) edit = null; S.parc = S.parc.filter(p => p.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
 function copiarMeses(soSeguintes) {
   const de = soSeguintes ? mes + 1 : 0, nome = S[rt];
   const aviso = soSeguintes ? "Copiar os valores de " + NOMES[mes].toLowerCase() + " para " + NOMES[de].toLowerCase() + " a dezembro de " + nome + "? Os valores desses meses serão substituídos."
@@ -469,6 +494,16 @@ async function carregar(manual) {
   mostrar("Sincronizado");
 }
 
+// Botão "Sincronizar agora": mostra "Sincronizando…" enquanto trabalha e depois verde (deu certo) ou vermelho (falhou).
+async function sincronizarAgora() {
+  const b = $("bsync"); if (!b || b.disabled) return;
+  b.disabled = true; b.textContent = "Sincronizando…"; b.classList.add("busy"); mostrar("Sincronizando…");
+  try { await carregar(true); } catch (e) { mostrar("Falhou: " + (e.message || e)); }
+  const ok = status == "Sincronizado", c = $("bsync");                      // a tela pode ter sido redesenhada: pega o botão de novo
+  if (c) { c.disabled = false; c.classList.remove("busy"); c.classList.toggle("okb", ok); c.classList.toggle("errb", !ok); c.textContent = ok ? "Sincronizado ✓" : "Falhou, tentar de novo"; }
+  setTimeout(() => { const d = $("bsync"); if (d && !d.disabled) { d.textContent = "Sincronizar agora"; d.classList.remove("okb", "errb"); } }, 2500);
+}
+
 async function entrar() {
   const { data, error } = await nuvem.auth.signInWithPassword({ email: $("em").value.trim(), password: $("se").value });
   if (error) return alert("Não foi possível entrar: " + error.message);
@@ -505,7 +540,7 @@ const vLogin = () => `<div class="hero"><p>Controle financeiro</p><div class="bi
   <div class="sheet"><label>E-mail</label><input id="em" type="email" autocomplete="email">
   <label>Senha (mínimo de 6 caracteres)</label><input id="se" type="password" autocomplete="current-password">
   <button onclick="entrar()">Entrar</button><button class="sec" onclick="criarConta()">Criar conta</button></div>`;
-const conta = () => nuvem && usuario ? `<div class="sheet"><h2>Conta</h2><div class="row"><span>${esc(usuario.email)}<small>Sincronização</small></span><b id="st" style="max-width:55%;text-align:right;font-size:13px">${esc(status || "—")}</b></div><button class="sec" onclick="carregar(true)">Sincronizar agora</button><button class="sec" onclick="sair()">Sair</button></div>` : "";
+const conta = () => nuvem && usuario ? `<div class="sheet"><h2>Conta</h2><div class="row"><span>${esc(usuario.email)}<small>Sincronização</small></span><b id="st" style="max-width:55%;text-align:right;font-size:13px">${esc(status || "—")}</b></div><button class="sec" id="bsync" onclick="sincronizarAgora()">Sincronizar agora</button><button class="sec" onclick="sair()">Sair</button></div>` : "";
 const meuPerfil = () => typeof PERFIL !== "undefined" ? `<div class="sheet"><h2>Meus dados iniciais</h2><p class="leg">Preenche nomes e rendas a partir do arquivo perfil.js, que só existe no seu computador.</p><button class="sec" onclick="aplicarPerfil()">Aplicar meus dados</button></div>` : "";
 
 // ===== 5. INÍCIO =====
@@ -518,7 +553,7 @@ function render() {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.t == t));
   if (t == "despesas") dicaInv();
 }
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.t; msgInv = ""; render(); scrollTo(0, 0); });
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { tab = b.dataset.t; msgInv = ""; edit = null; render(); scrollTo(0, 0); });
 iniciar();
 
 // ===== 6. APP INSTALÁVEL E OFFLINE =====
