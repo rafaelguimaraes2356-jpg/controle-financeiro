@@ -117,6 +117,11 @@ button.errb,body.app button.errb{background:#b3261e;color:#fff}
 .cd.lk{cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
 .cd.pstrip.lk{padding-right:22px}.cd.pstrip.lk::after{top:50%;right:7px;transform:translateY(-50%)}
 .cd.lk::after{content:"\203A";position:absolute;right:12px;top:8px;font-size:22px;line-height:1;opacity:.7}
+details.sheet summary .tot{float:right;font-weight:700}
+.fl{margin-top:4px}.fl>div{min-width:0}
+.tabs{display:flex;gap:6px;margin:12px 0}.tabs button{flex:1;margin:0;padding:10px 4px;font-size:13px;background:#e6ebf6;color:#1F3864;font-weight:600}.tabs button.on{background:#1F3864;color:#fff}
+body.app .tabs button{background:#e6ebf6;color:#1F3864}body.app .tabs button.on{background:#1F3864;color:#fff}
+.sheet h2 .tot{float:right;font-weight:700}
 </style>
 </head>
 <body>
@@ -251,6 +256,8 @@ function vPainel() {
     <div class="lbl vals">${doze((_, m) => `<span>${gastoMes(m) ? k(gastoMes(m)) : "·"}</span>`).join("")}</div>`;
 }
 
+let fCat = "", fPag = "", ordem = "data";   // filtros e ordem da lista "Despesas do mês"
+let visao = "lista";  // o que a aba Despesas mostra no cartão do mês: "lista" (lançamentos), "cat" (por categoria) ou "pag" (por pagamento)
 let pre = null;       // sugestão ao abrir Despesas pelo bloco de poupança: {c: categoria, v: quanto falta, dt: data}
 let edit = null;      // lançamento em edição: {t:"l"|"p", id}
 let msgInv = "";      // aviso mostrado na aba Despesas depois de lançar um investimento
@@ -264,11 +271,11 @@ function vDespesas() {
   const inv = invMes(mes);
   const cats = S.cats.map(c => ({n:c.n, real:porCat(c.n, mes), orc:+c.orc || 0})).filter(c => c.real || c.orc);
   const pags = S.pags.map(g => ({n:g, v:porPag(g, mes)})).filter(g => g.v);
-  const secCat = `<details class="sheet"><summary>Por categoria (orçamento)</summary>${cats.length ? cats.map(c => {
+  const corpoCat = `${cats.length ? cats.map(c => {
     const p = c.orc ? c.real / c.orc : 0, cor = p > 1 ? "#b3261e" : p >= .8 ? "#b7791f" : "#1b7f5c";
     return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(c.n)}</span><b>${R(c.real)}${c.orc ? " de " + R(c.orc) : ""}</b></div>${c.orc ? `<div class="bar"><i style="width:${Math.min(100, p * 100)}%;background:${cor}"></i></div>` : ""}</div>`;
-  }).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}</details>`;
-  const secPag = `<details class="sheet"><summary>Por forma de pagamento</summary>${pags.length ? pags.map(g => `<div class="row"><span>${esc(g.n)}</span><b>${R(g.v)}</b></div>`).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}</details>`;
+  }).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}`;
+  const corpoPag = `${pags.length ? pags.map(g => `<div class="row"><span>${esc(g.n)}</span><b>${R(g.v)}</b></div>`).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}`;
   let ed = null;
   if (edit) { const o = (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id); if (o) ed = edit.t == "l" ? {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.data, n:1, min:ANO_MIN + "-01-01"} : {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.ini + "-01", n:o.n, min:o.ini < ANO_MIN + "-01" ? o.ini + "-01" : ANO_MIN + "-01-01"}; else edit = null; }
   const pr = !ed && pre ? pre : null; pre = null;                          // usa a sugestão uma vez só
@@ -281,14 +288,26 @@ function vDespesas() {
     <div id="boxp"><label>Parcelas (1 = gasto único)</label><input id="ln" type="number" inputmode="numeric" min="1" max="120" step="1" value="${ed ? ed.n : 1}" oninput="dicaInv()"></div>
     <p class="leg" id="dica"></p>
     ${ed ? `<button onclick="addLanc()">Salvar alterações</button><button class="sec" onclick="edit=null;render()">Cancelar</button>` : `<button onclick="addLanc()">Salvar lançamento</button>`}`;
+  const fc = S.cats.some(c => c.n == fCat) ? fCat : "", fg = S.pags.includes(fPag) ? fPag : "";   // filtro que não existe mais é ignorado
+  const rowItem = i => i.t == "l" ? `<div class="row"><span>${esc(i.o.desc || i.o.cat)}<small>${i.o.data.split("-").reverse().join("/")}, ${esc(i.o.cat)}${invCat(i.o.cat) ? " (investimento)" : ""}, ${esc(i.o.pag)}</small></span><span class="acts"><b>${R(i.v)}</b><span class="bt"><button class="x ed" onclick="editarItem('l',${i.o.id})">Editar</button><button class="x" onclick="delLanc(${i.o.id})">Excluir</button></span></span></div>`
+    : `<div class="row"><span>${esc(i.o.desc)} <em class="tag">parcelado</em><small>parcela ${mes + 2 - idx(i.o)} de ${i.o.n}${restam(i.o, mes) ? ", faltam " + restam(i.o, mes) : ", última"} · total ${R(i.o.valor * i.o.n)}, ${esc(i.o.cat)}${invCat(i.o.cat) ? " (investimento)" : ""}, ${esc(i.o.pag)}</small></span><span class="acts"><b>${R(i.v)}</b><span class="bt"><button class="x ed" onclick="editarItem('p',${i.o.id})">Editar</button><button class="x" onclick="delParc(${i.o.id})">Excluir</button></span></span></div>`;
+  let itens = [...lista.map(o => ({t:"l", o, v:o.valor})), ...doMes.map(o => ({t:"p", o, v:o.valor}))].filter(i => (!fc || i.o.cat == fc) && (!fg || i.o.pag == fg));
+  if (ordem == "maior") itens.sort((x, y) => y.v - x.v); else if (ordem == "menor") itens.sort((x, y) => x.v - y.v);   // "data": únicos por data e depois as parcelas, como antes
+  const corpoLista = `    <div class="two fl"><div><label>Categoria</label><select onchange="fCat=this.value;render()"><option value="">Todas</option>${opts(S.cats.map(c => c.n), fc)}</select></div>
+      <div><label>Pagamento</label><select onchange="fPag=this.value;render()"><option value="">Todas</option>${opts(S.pags, fg)}</select></div></div>
+    <label>Ordenar por</label><select onchange="ordem=this.value;render()"><option value="data" ${ordem == "data" ? "selected" : ""}>Data (mais recente primeiro)</option><option value="maior" ${ordem == "maior" ? "selected" : ""}>Maior valor</option><option value="menor" ${ordem == "menor" ? "selected" : ""}>Menor valor</option></select>
+    ${fc || fg ? `<button class="sec" style="margin-top:10px" onclick="fCat='';fPag='';render()">Limpar filtros</button>` : ""}
+    ${itens.map(rowItem).join("")}
+    ${itens.length ? "" : `<div class="empty">${fc || fg ? "Nenhuma despesa com esse filtro neste mês." : "Sem despesas neste mês."}</div>`}
+    ${fc || fg ? `<div class="row"><span>Total do filtro<small>${itens.length} ${itens.length == 1 ? "lançamento" : "lançamentos"}${invCat(fc) ? " (investimento)" : ""}</small></span><b>${R(soma(itens.map(i => i.v)))}</b></div>` : ""}
+    ${lista.length || doMes.length ? `<div class="row"><b>Total de despesas</b><b>${R(gastoMes(mes))}</b></div>${inv ? `<div class="row"><b>Investido no mês</b><b>${R(inv)}</b></div>` : ""}` : ""}
+    ${tot > 0.005 ? `<div class="row"><span>Falta pagar depois de ${NOMES[mes].toLowerCase()}<small>parcelas que ainda vão cair nos próximos meses</small></span><b>${R(tot)}</b></div>` : ""}`;
   return `${msgInv ? `<div class="msg">${esc(msgInv)}</div>` : ""}
   <div class="sheet${ed ? " edit" : ""}">${form}</div>
-  <div class="sheet"><h2>Despesas do mês</h2>${mesSel()}
-    ${lista.map(l => `<div class="row"><span>${esc(l.desc || l.cat)}<small>${l.data.split("-").reverse().join("/")}, ${esc(l.cat)}${invCat(l.cat) ? " (investimento)" : ""}, ${esc(l.pag)}</small></span><span class="acts"><b>${R(l.valor)}</b><span class="bt"><button class="x ed" onclick="editarItem('l',${l.id})">Editar</button><button class="x" onclick="delLanc(${l.id})">Excluir</button></span></span></div>`).join("")}
-    ${doMes.map(p => `<div class="row"><span>${esc(p.desc)} <em class="tag">parcelado</em><small>parcela ${mes + 2 - idx(p)} de ${p.n}${restam(p, mes) ? ", faltam " + restam(p, mes) : ", última"} · total ${R(p.valor * p.n)}, ${esc(p.cat)}${invCat(p.cat) ? " (investimento)" : ""}, ${esc(p.pag)}</small></span><span class="acts"><b>${R(p.valor)}</b><span class="bt"><button class="x ed" onclick="editarItem('p',${p.id})">Editar</button><button class="x" onclick="delParc(${p.id})">Excluir</button></span></span></div>`).join("")}
-    ${lista.length || doMes.length ? `<div class="row"><b>Total de despesas</b><b>${R(gastoMes(mes))}</b></div>${inv ? `<div class="row"><b>Investido no mês</b><b>${R(inv)}</b></div>` : ""}` : `<div class="empty">Sem despesas neste mês.</div>`}
-    ${tot > 0.005 ? `<div class="row"><span>Falta pagar depois de ${NOMES[mes].toLowerCase()}<small>parcelas que ainda vão cair nos próximos meses</small></span><b>${R(tot)}</b></div>` : ""}</div>
-  ${secCat}${secPag}`;
+  <div class="sheet"><h2>Despesas do mês${fc || fg ? " <em class=\"tag\">filtrado</em>" : ""} <span class="tot">${R(gastoMes(mes))}</span></h2>${mesSel()}
+    <div class="tabs">${[["lista", "Lançamentos"], ["cat", "Categoria"], ["pag", "Pagamento"]].map(([k, n]) => `<button class="${visao == k ? "on" : ""}" onclick="visao='${k}';render()">${n}</button>`).join("")}</div>
+    ${visao == "cat" ? `<p class="leg">Quanto você gastou em cada categoria, comparado com o orçamento.</p>` + corpoCat : visao == "pag" ? `<p class="leg">Quanto foi gasto em cada forma de pagamento.</p>` + corpoPag : corpoLista}</div>`;
+
 }
 
 function vRenda() {
@@ -381,10 +400,11 @@ function addLanc() {
     const novo = {id, desc: desc || "Compra parcelada", valor, n, ini:data.slice(0, 7), cat, pag};
     if (mesmo) S.parc = S.parc.map(q => q.id == id ? novo : q); else S.parc.push(novo);
     if (x.a == S.ano) { mes = x.m; per = null; }
+    msgInv = velho ? "Alterações salvas." : "Compra salva: " + (desc || "Compra parcelada") + ", " + n + " × " + R(valor) + " a partir de " + NOMES[x.m].toLowerCase() + " de " + x.a + ".";
   } else {
     const novo = {id, data, valor, desc, cat, pag};
     if (mesmo) S.lanc = S.lanc.map(l => l.id == id ? novo : l); else S.lanc.push(novo);
-    if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = avisoInv(cat, x.m); }
+    if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = avisoInv(cat, x.m) || (velho ? "Alterações salvas." : "Lançamento salvo: " + (desc || cat) + ", " + R(valor) + " em " + data.split("-").reverse().join("/") + "."); }
   }
   edit = null; save(); render();
 }
