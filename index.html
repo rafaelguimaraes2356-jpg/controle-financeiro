@@ -115,6 +115,7 @@ button.busy{opacity:.75;animation:pisca 1s ease-in-out infinite}
 button.okb,body.app button.okb{background:#1b7f5c;color:#fff}
 button.errb,body.app button.errb{background:#b3261e;color:#fff}
 .cd.lk{cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
+.cd.pstrip.lk{padding-right:22px}.cd.pstrip.lk::after{top:50%;right:7px;transform:translateY(-50%)}
 .cd.lk::after{content:"\203A";position:absolute;right:12px;top:8px;font-size:22px;line-height:1;opacity:.7}
 </style>
 </head>
@@ -236,7 +237,7 @@ function vPainel() {
         <div class="cd lk" role="button" tabindex="0" onclick="tab='despesas';msgInv='';render();scrollTo(0,0)"><p>${seta("#ff9a90", "M3 7l6 6 4-4 8 8M15 17h6v-6")} Despesa</p><b>${R(des)}</b></div></div>
       <div class="cd sal"><p>Saldo</p><div class="big ${sal < 0 ? "neg" : "pos"}">${R(sal)}</div></div>
     </div>
-    <div class="cd pstrip"><div class="prow"><span><span class="lg">Taxa de </span><span class="pp">poupança</span> <b class="txv ${metaP && taxa >= metaP ? "pos" : ""}">${taxa.toFixed(1).replace(".", ",")}%</b></span><span>meta ${metaP}% = ${R(metaR)}</span></div>
+    <div class="cd pstrip lk" role="button" tabindex="0" onclick="irInvestir()"><div class="prow"><span><span class="lg">Taxa de </span><span class="pp">poupança</span> <b class="txv ${metaP && taxa >= metaP ? "pos" : ""}">${taxa.toFixed(1).replace(".", ",")}%</b></span><span>meta ${metaP}% = ${R(metaR)}</span></div>
       <div class="prow"><span>Investido <b>${R(inv)}</b>${metaR ? " de " + R(metaR) : ""}</span>${metaR ? `<span class="${batida ? "ok" : ""}">${batida ? "Meta do mês batida" : "faltam " + R(falta)}</span>` : ""}</div>
       ${metaR ? `<div class="pbar"><i class="${batida ? "ok" : ""}" style="width:${pct}%"></i></div>` : ""}
       <small>Acumulado até ${NOMES[mes].toLowerCase()}: ${R(invAc)}${metaAc ? " de " + R(metaAc) + (faltaAc > 0.005 ? ", faltam " + R(faltaAc) : ", em dia") : ""}</small></div></div>
@@ -250,6 +251,7 @@ function vPainel() {
     <div class="lbl vals">${doze((_, m) => `<span>${gastoMes(m) ? k(gastoMes(m)) : "·"}</span>`).join("")}</div>`;
 }
 
+let pre = null;       // sugestão ao abrir Despesas pelo bloco de poupança: {c: categoria, v: quanto falta, dt: data}
 let edit = null;      // lançamento em edição: {t:"l"|"p", id}
 let msgInv = "";      // aviso mostrado na aba Despesas depois de lançar um investimento
 function vDespesas() {
@@ -269,12 +271,13 @@ function vDespesas() {
   const secPag = `<details class="sheet"><summary>Por forma de pagamento</summary>${pags.length ? pags.map(g => `<div class="row"><span>${esc(g.n)}</span><b>${R(g.v)}</b></div>`).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}</details>`;
   let ed = null;
   if (edit) { const o = (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id); if (o) ed = edit.t == "l" ? {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.data, n:1, min:ANO_MIN + "-01-01"} : {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.ini + "-01", n:o.n, min:o.ini < ANO_MIN + "-01" ? o.ini + "-01" : ANO_MIN + "-01-01"}; else edit = null; }
+  const pr = !ed && pre ? pre : null; pre = null;                          // usa a sugestão uma vez só
   const form = `<h2>${ed ? "Editar lançamento" : "Lançar despesa"}</h2>
-    <label id="lvl">Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01" value="${ed ? ed.v : ""}">
+    <label id="lvl">Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01" value="${ed ? ed.v : pr ? pr.v : ""}">
     <label>Descrição</label><input id="ld" value="${ed ? esc(ed.d) : ""}">
-    <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n), ed && ed.c)}</select>
+    <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n), ed ? ed.c : pr && pr.c)}</select>
     <label>Forma de pagamento</label><select id="lp">${opts(S.pags, ed && ed.g)}</select>
-    <label id="ltl">Data</label><input id="lt" type="date" min="${ed ? ed.min : ANO_MIN + "-01-01"}" value="${ed ? ed.dt : hoje}" onchange="dicaInv()">
+    <label id="ltl">Data</label><input id="lt" type="date" min="${ed ? ed.min : ANO_MIN + "-01-01"}" value="${ed ? ed.dt : pr ? pr.dt : hoje}" onchange="dicaInv()">
     <div id="boxp"><label>Parcelas (1 = gasto único)</label><input id="ln" type="number" inputmode="numeric" min="1" max="120" step="1" value="${ed ? ed.n : 1}" oninput="dicaInv()"></div>
     <p class="leg" id="dica"></p>
     ${ed ? `<button onclick="addLanc()">Salvar alterações</button><button class="sec" onclick="edit=null;render()">Cancelar</button>` : `<button onclick="addLanc()">Salvar lançamento</button>`}`;
@@ -384,6 +387,12 @@ function addLanc() {
     if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = avisoInv(cat, x.m); }
   }
   edit = null; save(); render();
+}
+// Bloco de poupança do Painel: abre o formulário de Despesas já com a categoria de investimento e o valor que falta para a meta.
+function irInvestir() {
+  const c = S.cats.find(x => x.inv), falta = Math.max(0, metaMes(mes) - invMes(mes));
+  pre = c ? {c: c.n, v: falta > 0.004 ? falta.toFixed(2) : "", dt: `${S.ano}-${String(mes + 1).padStart(2, "0")}-${new Date().getMonth() == mes && new Date().getFullYear() == S.ano ? String(new Date().getDate()).padStart(2, "0") : "01"}`} : null;
+  tab = "despesas"; msgInv = ""; edit = null; render(); scrollTo(0, 0);
 }
 function editarItem(t, id) { edit = {t, id}; msgInv = ""; render(); scrollTo(0, 0); }
 function alternarRenda(k) { S.ativo = {...(S.ativo || {}), [k]: !ativa(k)}; save(); render(); }
