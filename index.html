@@ -60,7 +60,7 @@ nav button.on{color:var(--navy);font-weight:700;box-shadow:inset 0 3px var(--nav
 body.app{--acc:#7fb2ff;--acc-bg:#e3eeff;--fundo:#1F3864;--fundo2:#16294a;background:var(--fundo)}
 html:has(body.app){background:#1F3864}
 body.app .hero{border-bottom:3px solid var(--acc);border-radius:0 0 18px 18px}
-body.app main > .sheet:first-child, body.app main > .seg:first-child{margin-top:calc(env(safe-area-inset-top) + 16px)}
+body.app main > .sheet:first-child, body.app main > .msg:first-child{margin-top:calc(env(safe-area-inset-top) + 16px)}
 body.app .sheet{box-shadow:0 2px 0 #0e1d38}
 body.app .sheet h2{color:var(--fundo)}
 body.app button{background:var(--fundo);color:#fff}
@@ -237,7 +237,6 @@ function vPainel() {
     <div class="lbl vals">${doze((_, m) => `<span>${gastoMes(m) ? k(gastoMes(m)) : "·"}</span>`).join("")}</div>`;
 }
 
-let modo = "unico";   // formulário aberto na aba Despesas: "unico" (gasto único) ou "parcelada"
 let msgInv = "";      // aviso mostrado na aba Despesas depois de lançar um investimento
 function vDespesas() {
   const hoje0 = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
@@ -254,23 +253,16 @@ function vDespesas() {
     return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(c.n)}</span><b>${R(c.real)}${c.orc ? " de " + R(c.orc) : ""}</b></div>${c.orc ? `<div class="bar"><i style="width:${Math.min(100, p * 100)}%;background:${cor}"></i></div>` : ""}</div>`;
   }).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}</details>`;
   const secPag = `<details class="sheet"><summary>Por forma de pagamento</summary>${pags.length ? pags.map(g => `<div class="row"><span>${esc(g.n)}</span><b>${R(g.v)}</b></div>`).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}</details>`;
-  const form = modo == "unico" ? `<h2>Novo gasto</h2>
-    <label>Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01">
+  const form = `<h2>Lançar despesa</h2>
+    <label id="lvl">Valor (R$)</label><input id="lv" type="number" inputmode="decimal" step="0.01">
     <label>Descrição</label><input id="ld">
     <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n))}</select>
     <label>Forma de pagamento</label><select id="lp">${opts(S.pags)}</select>
-    <label>Data</label><input id="lt" type="date" min="${ANO_MIN}-01-01" value="${hoje}" onchange="dicaInv()">
+    <label id="ltl">Data</label><input id="lt" type="date" min="${ANO_MIN}-01-01" value="${hoje}" onchange="dicaInv()">
+    <div id="boxp"><label>Parcelas (1 = gasto único)</label><input id="ln" type="number" inputmode="numeric" min="1" max="120" step="1" value="1" oninput="dicaInv()"></div>
     <p class="leg" id="dica"></p>
-    <button onclick="addLanc()">Salvar gasto</button>` : `<h2>Nova compra parcelada</h2>
-    <label>Descrição</label><input id="pd">
-    <div class="two"><div><label>Valor da parcela</label><input id="pv" type="number" inputmode="decimal" step="0.01"></div>
-    <div><label>Nº de parcelas</label><input id="pn" type="number" inputmode="numeric"></div></div>
-    <label>Mês da 1ª parcela</label><input id="pi" type="month" value="${ini}">
-    <label>Categoria</label><select id="pc">${opts(S.cats.map(c => c.n))}</select>
-    <label>Forma de pagamento</label><select id="pp">${opts(S.pags)}</select>
-    <button onclick="addParc()">Salvar parcelamento</button>`;
-  return `<div class="seg"><button class="${modo == "unico" ? "on" : ""}" onclick="modo='unico';render()">Gasto único</button><button class="${modo == "parcelada" ? "on" : ""}" onclick="modo='parcelada';render()">Compra parcelada</button></div>
-  ${msgInv ? `<div class="msg">${esc(msgInv)}</div>` : ""}
+    <button onclick="addLanc()">Salvar lançamento</button>`;
+  return `${msgInv ? `<div class="msg">${esc(msgInv)}</div>` : ""}
   <div class="sheet">${form}</div>
   <div class="sheet"><h2>Despesas do mês</h2>${mesSel()}
     ${lista.map(l => `<div class="row"><span>${esc(l.desc || l.cat)}<small>${l.data.split("-").reverse().join("/")}, ${esc(l.cat)}${invCat(l.cat) ? " (investimento)" : ""}, ${esc(l.pag)}</small></span><span><b>${R(l.valor)}</b> <button class="x" onclick="delLanc(${l.id})">Excluir</button></span></div>`).join("")}
@@ -285,14 +277,24 @@ function vDespesas() {
 function vRenda() {
   const r = S.renda[rt][mes];
   const on = ativa(rt);
-  return `<div class="sheet"><h2>Receita do mês</h2>
+  const pessoa = k => `<div class="row"><span>${esc(S[k])}${ativa(k) ? "" : "<small>renda desativada: não entra na receita</small>"}</span><b>${R(liquida(S.renda[k][mes]))}</b></div>`;
+  const resumo = `<div class="sheet"><h2>Resumo da receita</h2>
+    <div class="row"><span>Receita de ${NOMES[mes].toLowerCase()}<small>soma das rendas ativas</small></span><b class="pos">${R(receita(mes))}</b></div>
+    ${pessoa("t1")}${pessoa("t2")}
+    <div class="row"><span>Receita do ano de ${S.ano}</span><b>${R(soma(doze((_, m) => receita(m))))}</b></div></div>`;
+  const form = `<div class="sheet"><h2>Receita do mês</h2>
     <label>Pessoa</label><select onchange="rt=this.value;render()"><option value="t1" ${rt == "t1" ? "selected" : ""}>${esc(S.t1)}${ativa("t1") ? "" : " (desativada)"}</option><option value="t2" ${rt == "t2" ? "selected" : ""}>${esc(S.t2)}${ativa("t2") ? "" : " (desativada)"}</option></select>
     <p class="leg">${on ? "Esta renda está ativa: entra na receita do painel." : "Esta renda está desativada: os valores ficam guardados, mas não entram na receita."}</p>
     <button class="${on ? "sec" : ""}" style="margin-top:6px" onclick="alternarRenda('${rt}')">${on ? "Desativar a renda de " : "Ativar a renda de "}${esc(S[rt])}</button>
     <label>Mês</label>${mesSel()}
     ${CAMPOS.map(([k, n]) => `<label>${n}</label><input type="number" inputmode="decimal" step="0.01" value="${r[k] || ""}" onchange="S.renda['${rt}'][${mes}].${k}=+this.value;save();render()">`).join("")}
     <div class="row"><b>Renda líquida</b><b>${R(liquida(r))}</b></div>
-    <button class="sec" onclick="copiarMeses()">Copiar este mês para todos os meses</button></div>`;
+    ${mes < 11 ? `<button class="sec" onclick="copiarMeses(true)">Copiar para os meses seguintes (${NOMES[mes + 1].toLowerCase()} a dezembro)</button>` : ""}
+    <button class="sec" onclick="copiarMeses(false)">Copiar este mês para todos os meses</button></div>`;
+  const meses = `<div class="sheet"><h2>Mês a mês: ${esc(S[rt])}</h2><p class="leg">Líquido de cada mês. Toque num mês para editar.</p>
+    ${doze((_, m) => `<div class="row" style="cursor:pointer;${m == mes ? "font-weight:700;color:#1F3864" : ""}" onclick="mes=${m};render();scrollTo(0,0)"><span>${NOMES[m]}${m == mes ? " (editando)" : ""}</span><b>${R(liquida(S.renda[rt][m]))}</b></div>`).join("")}
+    <div class="row"><b>Total do ano</b><b>${R(soma(doze((_, m) => liquida(S.renda[rt][m]))))}</b></div></div>`;
+  return resumo + form + meses;
 }
 
 function vConfig() {
@@ -326,8 +328,19 @@ function avisoInv(cat, m) {
 // Dica logo abaixo do formulário, ao escolher uma categoria de investimento.
 function dicaInv() {
   const el = $("dica"), lc = $("lc"); if (!el || !lc) return;
+  const inv = invCat(lc.value);
+  $("boxp").style.display = inv ? "none" : "";                              // investimento não parcela
+  const n = inv ? 1 : Math.max(1, parseInt($("ln").value) || 1), v = +$("lv").value || 0;
+  $("lvl").textContent = n > 1 ? "Valor de cada parcela (R$)" : "Valor (R$)";
+  $("ltl").textContent = n > 1 ? "Data da 1ª parcela" : "Data";
   const x = dataMes($("lt").value || "");
-  if (!invCat(lc.value) || x.a != S.ano) { el.textContent = ""; return; }
+  if (n > 1) {
+    const f = dataMes($("lt").value || ""), ult = (f.m + n - 1);
+    const mm = k => NOMES[k % 12].slice(0, 3).toLowerCase() + "/" + (f.a + Math.floor(k / 12));
+    el.textContent = $("lt").value ? n + " × " + R(v) + " = " + R(n * v) + " · de " + mm(f.m) + " a " + mm(ult) : n + " parcelas";
+    return;
+  }
+  if (!inv || x.a != S.ano) { el.textContent = ""; return; }
   const meta = metaMes(x.m), falta = meta - invMes(x.m), nome = NOMES[x.m].toLowerCase();
   el.textContent = !meta ? "Defina a meta de poupança em Ajustes." : falta > 0.005 ? "Faltam " + R(falta) + " para a meta de " + nome + "." : "A meta de " + nome + " já foi batida.";
 }
@@ -335,22 +348,31 @@ function addLanc() {
   const valor = +$("lv").value, data = $("lt").value;
   if (!valor || !data) return alert("Informe o valor e a data.");
   if (+data.slice(0, 4) < ANO_MIN) return alert("O app começa em janeiro de " + ANO_MIN + ". Escolha uma data a partir de 01/01/" + ANO_MIN + ".");
-  S.lanc.push({id:Date.now(), data, valor, desc:$("ld").value.trim(), cat:$("lc").value, pag:$("lp").value});
+  const cat = $("lc").value, n = invCat(cat) ? 1 : (isNaN(parseInt($("ln").value)) ? 1 : parseInt($("ln").value));
+  if (n < 1 || n > 120) return alert("O número de parcelas deve ficar entre 1 e 120.");
   const x = dataMes(data);
   msgInv = "";
+  if (n > 1) {                                                             // compra parcelada: valor = cada parcela, começa no mês da data
+    S.parc.push({id:Date.now(), desc:$("ld").value.trim() || "Compra parcelada", valor, n, ini:data.slice(0, 7), cat, pag:$("lp").value});
+    if (x.a == S.ano) { mes = x.m; per = null; }
+    save(); render(); return;
+  }
+  S.lanc.push({id:Date.now(), data, valor, desc:$("ld").value.trim(), cat, pag:$("lp").value});
   if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = avisoInv($("lc").value, x.m); }
   save(); render();
 }
 function alternarRenda(k) { S.ativo = {...(S.ativo || {}), [k]: !ativa(k)}; save(); render(); }
 const delLanc = id => { if (confirm("Excluir este lançamento?")) { msgInv = ""; S.lanc = S.lanc.filter(l => l.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
-function addParc() {
-  const valor = +$("pv").value, n = parseInt($("pn").value), ini = $("pi").value;
-  if (!valor || !(n > 0) || !ini) return alert("Informe o valor da parcela, o número de parcelas e o mês da primeira.");
-  S.parc.push({id:Date.now(), desc:$("pd").value.trim() || "Compra parcelada", valor, n, ini, cat:$("pc").value, pag:$("pp").value});
+const delParc = id => { if (confirm("Excluir este parcelamento?")) { S.parc = S.parc.filter(p => p.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
+function copiarMeses(soSeguintes) {
+  const de = soSeguintes ? mes + 1 : 0, nome = S[rt];
+  const aviso = soSeguintes ? "Copiar os valores de " + NOMES[mes].toLowerCase() + " para " + NOMES[de].toLowerCase() + " a dezembro de " + nome + "? Os valores desses meses serão substituídos."
+    : "Copiar os valores de " + NOMES[mes].toLowerCase() + " para todos os meses de " + nome + "? Os valores dos outros meses serão substituídos.";
+  if (!confirm(aviso)) return;
+  const m0 = {...S.renda[rt][mes]};
+  S.renda[rt] = S.renda[rt].map((x, k) => k < de || k == mes ? x : {...m0});
   save(); render();
 }
-const delParc = id => { if (confirm("Excluir este parcelamento?")) { S.parc = S.parc.filter(p => p.id != id); (S.apagados = S.apagados || []).push(id); save(); render(); } };
-function copiarMeses() { const m0 = {...S.renda[rt][mes]}; S.renda[rt] = doze(() => ({...m0})); save(); render(); alert("Renda copiada para todos os meses."); }
 function renomear(lista, i, novo) {
   novo = novo.trim(); if (!novo) return render();
   const velho = lista == "cats" ? S.cats[i].n : S.pags[i], campo = lista == "cats" ? "cat" : "pag";
