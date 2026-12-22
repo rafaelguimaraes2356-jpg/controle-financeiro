@@ -498,7 +498,7 @@ async function excluirConta() {
   }
   usuario = null;                                          // para o envio automático não recriar nada
   try { await nuvem.auth.signOut(); } catch (e) {}
-  ["fin", "fin_pend", "fin_zerar"].forEach(k => localStorage.removeItem(k));
+  ["fin", "fin_pend", "fin_zerar", "fin_email"].forEach(k => localStorage.removeItem(k));   // conta excluída: esquece também o e-mail
   S = padrao(); render();
   alert("Conta excluída. O backup dos seus dados foi baixado.");
 }
@@ -590,15 +590,19 @@ async function sincronizarAgora() {
   setTimeout(() => { const d = $("bsync"); if (d && !d.disabled) { d.textContent = "Sincronizar agora"; d.classList.remove("okb", "errb"); } }, 2500);
 }
 
+// Guarda só o e-mail (nunca a senha) neste aparelho, para a tela de login já vir com ele preenchido. Não faz login sozinho.
+const lembrarEmail = e => { try { if (e) localStorage.setItem("fin_email", e); } catch (x) {} };
+const emailLembrado = () => { try { return localStorage.getItem("fin_email") || ""; } catch (x) { return ""; } };
 async function entrar() {
   const { data, error } = await nuvem.auth.signInWithPassword({ email: $("em").value.trim(), password: $("se").value });
   if (error) return alert("Não foi possível entrar: " + error.message);
+  lembrarEmail(data.user.email);
   usuario = data.user; await carregar(true); render();
 }
 async function criarConta() {
   const { data, error } = await nuvem.auth.signUp({ email: $("em").value.trim(), password: $("se").value });
   if (error) return alert("Não foi possível criar a conta: " + error.message);
-  if (data.session) { usuario = data.user; await carregar(true); render(); }
+  if (data.session) { lembrarEmail(data.user.email); usuario = data.user; await carregar(true); render(); }
   else alert("Conta criada. Abra o e-mail que enviamos, confirme o cadastro e depois toque em Entrar.");
 }
 async function sair() {
@@ -623,7 +627,7 @@ async function iniciar() {
 }
 
 const vLogin = () => `<div class="hero"><p>Controle financeiro</p><div class="big" style="font-size:30px">Entrar</div><p>Seus dados ficam na nuvem e aparecem em qualquer aparelho.</p></div>
-  <div class="sheet"><label>E-mail</label><input id="em" type="email" autocomplete="email">
+  <div class="sheet"><label>E-mail</label><input id="em" type="email" autocomplete="email" value="${esc(emailLembrado())}">
   <label>Senha (mínimo de 6 caracteres)</label><input id="se" type="password" autocomplete="current-password">
   <button onclick="entrar()">Entrar</button><button class="sec" onclick="criarConta()">Criar conta</button></div>`;
 const conta = () => nuvem && usuario ? `<div class="sheet"><h2>Conta</h2><div class="row"><span>${esc(usuario.email)}<small>Sincronização</small></span><b id="st" style="max-width:55%;text-align:right;font-size:13px">${esc(status || "—")}</b></div><button class="sec" id="bsync" onclick="sincronizarAgora()">Sincronizar agora</button><button class="sec" onclick="sair()">Sair</button></div>` : "";
