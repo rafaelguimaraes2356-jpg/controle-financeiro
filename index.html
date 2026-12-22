@@ -129,6 +129,7 @@ body.app .tabs button{background:#e6ebf6;color:#1F3864}body.app .tabs button.on{
 .pc .liq{display:flex;justify-content:space-between;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px}.pc .liq b{font-size:13px}
 .mm{display:grid;grid-template-columns:.9fr 1fr 1fr 1.1fr;gap:4px;padding:9px 4px;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer}.mm span:not(:first-child),.mm b{text-align:right}
 .mm.cab{cursor:default;font-weight:700;color:#1F3864;font-size:12px}.mm.sel{background:#e3eeff;border-radius:6px;font-weight:700}
+button.perigo,body.app button.perigo{background:#fdecea;color:#b3261e;font-weight:700}
 </style>
 </head>
 <body>
@@ -379,7 +380,11 @@ function vConfig() {
   <div class="sheet"><h2>Backup</h2><p class="leg">Seus dados ficam na sua conta (nuvem) e também neste aparelho. Exporte um backup de vez em quando: é a sua cópia de segurança.</p>
     <button onclick="exportar()">Exportar backup</button>
     <label>Importar backup</label><input type="file" accept=".json" onchange="importar(event)">
-    <button class="sec" onclick="zerar()">Apagar todos os dados</button></div>`;
+    <button class="sec" onclick="zerar()">Apagar todos os dados</button></div>
+  ${nuvem && usuario ? `<details class="sheet"><summary>Excluir conta</summary>
+    <p class="leg">Apaga para sempre a sua conta (${esc(usuario.email || "")}) e todos os dados dela, na nuvem e neste aparelho. Não dá para desfazer. Antes de excluir, o app baixa um backup. Os outros aparelhos desta conta perdem o acesso.</p>
+    <label>Digite a sua senha para confirmar</label><input id="exSenha" type="password" autocomplete="current-password">
+    <button class="sec perigo" onclick="excluirConta()">Excluir minha conta</button></details>` : ""}`;
 }
 
 // ===== 4. AÇÕES =====
@@ -471,10 +476,31 @@ function aplicarPerfil() {
   ["Cartão 1", "Cartão 2"].forEach((v, i) => { const j = S.pags.indexOf(v); if (j >= 0) renomear("pags", j, p.pags[i]); });
   save(); render();
 }
-function exportar() {
+function exportar(nome) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], {type:"application/json"}));
-  a.download = "backup-financeiro.json"; a.click();
+  a.download = typeof nome == "string" ? nome : "backup-financeiro.json"; a.click();
+}
+// Excluir a própria conta: confere a senha, baixa um backup, apaga a conta e os dados na nuvem
+// (pela função excluir_minha_conta, criada uma vez no Supabase) e limpa este aparelho.
+async function excluirConta() {
+  if (!nuvem || !usuario) return;
+  const senha = $("exSenha").value;
+  if (!senha) return alert("Digite a sua senha para confirmar.");
+  const { error: e1 } = await nuvem.auth.signInWithPassword({ email: usuario.email, password: senha });
+  if (e1) return alert("Senha incorreta. A conta não foi excluída.");
+  if (!confirm("Excluir a conta " + usuario.email + " para sempre? Isso apaga a conta e TODOS os dados, na nuvem e neste aparelho. Não dá para desfazer. Um backup será baixado antes.")) return;
+  exportar("backup-antes-de-excluir-conta.json");
+  const { error } = await nuvem.rpc("excluir_minha_conta");
+  if (error) {
+    const semFuncao = /excluir_minha_conta|schema cache|PGRST202/i.test((error.message || "") + " " + (error.code || ""));
+    return alert(semFuncao ? "A exclusão ainda não foi ativada no Supabase (falta criar a função excluir_minha_conta). Sua conta NÃO foi excluída. O backup foi baixado por segurança." : "Não foi possível excluir a conta: " + (error.message || error.code));
+  }
+  usuario = null;                                          // para o envio automático não recriar nada
+  try { await nuvem.auth.signOut(); } catch (e) {}
+  ["fin", "fin_pend", "fin_zerar"].forEach(k => localStorage.removeItem(k));
+  S = padrao(); render();
+  alert("Conta excluída. O backup dos seus dados foi baixado.");
 }
 function importar(e) {
   const f = e.target.files[0]; if (!f) return;
@@ -486,7 +512,9 @@ function zerar() {
   const nuvemMsg = nuvem && usuario ? " Como você está conectado, isso também apaga da NUVEM e de todos os seus aparelhos." : "";
   if (!confirm("Apagar TODOS os dados?" + nuvemMsg)) return;
   if (!confirm("Tem certeza? Não dá para desfazer. (Dica: exporte um backup antes.)")) return;
-  S = padrao(); save(); render();
+  S = padrao();
+  localStorage.setItem("fin_zerar", "1");          // próximo envio substitui a nuvem por completo, sem juntar com o que estava lá
+  save(); render();
 }
 
 // ===== NUVEM (Supabase): login e sincronização =====
@@ -525,13 +553,14 @@ async function enviar() {
   // Se não deu para conferir a nuvem, NÃO grava por cima (poderia apagar o que outro aparelho enviou).
   // A alteração continua marcada como pendente e será reenviada na próxima tentativa.
   if (erroLer) { mostrar(msgErro(erroLer)); console.error("Erro ao conferir a nuvem:", erroLer); return; }
-  if (atual && new Date(atual.atualizado_em).getTime() != new Date(versao).getTime()) {
+  const apagando = localStorage.getItem("fin_zerar");        // "Apagar todos os dados": a nuvem deve ficar igual a este aparelho
+  if (atual && !apagando && new Date(atual.atualizado_em).getTime() != new Date(versao).getTime()) {
     mesclar(atual.conteudo); localStorage.setItem("fin", JSON.stringify(S)); render();
   }
   const agora = new Date().toISOString();
   const { error } = await nuvem.from("dados").upsert({ user_id: usuario.id, conteudo: S, atualizado_em: agora });
   if (error) { mostrar(msgErro(error)); console.error("Erro ao enviar:", error); }
-  else { versao = agora; localStorage.removeItem("fin_pend"); mostrar("Sincronizado"); }
+  else { versao = agora; localStorage.removeItem("fin_pend"); localStorage.removeItem("fin_zerar"); mostrar("Sincronizado"); }
 }
 
 // Busca os dados da nuvem e atualiza este aparelho. "manual" = você pediu (não espera parar de digitar).
