@@ -103,6 +103,7 @@ body.app .lbl span.sel{color:var(--fundo)}
 .prow .txv{color:#7fd0ff;font-size:15px}.prow .txv.pos{color:#8ee6bd}
 @media (max-width:380px){.prow .lg{display:none}.prow .pp{display:inline-block}.prow .pp::first-letter{text-transform:uppercase}.hero .top select{font-size:14px;padding:7px 8px;max-width:58%}.pill{font-size:11.5px;padding:6px 9px}.pill b{font-size:12px}}
 .ic{flex:none}
+.alerta{background:#fff4e0;color:#7a4b00;border-radius:12px;padding:11px 14px;margin:0 0 12px;font-size:13.5px;cursor:pointer}.alerta b{display:block;margin-bottom:3px}.alerta.red{background:#fde7e4;color:#8f1f17}
 .tag{font-style:normal;font-size:11px;font-weight:600;background:#e3eeff;color:#1F3864;border-radius:8px;padding:1px 7px;margin-left:4px;vertical-align:middle}
 .sheet.edit{box-shadow:0 0 0 2px var(--acc)}
 button.x.ed,body.app button.x.ed{color:#1F3864;border-color:#c5d3ee}
@@ -155,7 +156,31 @@ function ajustarDados() {
   const a = Math.min(ANO_MAX, Math.max(ANO_MIN, +S.ano || ANO_MIN));
   if (S.ano !== a) { S.ano = a; mudou = true; }
   // A categoria chamada "Investir" já conta como investimento (poupança), a menos que você desmarque em Ajustes.
+  S.lanc = S.lanc || []; S.rec = S.rec || [];
+  if (gerarRec()) mudou = true;                                         // despesas fixas: cria os meses que ainda faltam
   (S.cats || []).forEach(c => { if (c.inv === undefined && String(c.n).trim().toLowerCase() == "investir") { c.inv = true; mudou = true; } });
+  return mudou;
+}
+// Despesas fixas (todo mês): cada uma vira um lançamento normal em cada mês, de onde começa até 12 meses à frente.
+// O id de cada mês é calculado (nunca sorteado), assim dois aparelhos criam o mesmo lançamento e não duplica.
+// Se você apaga um mês, o id vai para S.apagados e ele não volta.
+function gerarRec() {
+  const ap = new Set(S.apagados || []), hoje = new Date(), ymHoje = hoje.getFullYear() * 12 + hoje.getMonth();
+  const ids = new Set(S.lanc.map(l => l.id));
+  let mudou = false;
+  for (const r of S.rec) {
+    const [y0, m0] = r.ini.split("-").map(Number), a0 = y0 * 12 + m0 - 1;
+    let fim = Math.max(a0, ymHoje) + 12;
+    if (r.fim) { const [yf, mf] = r.fim.split("-").map(Number); fim = Math.min(fim, yf * 12 + mf - 1); }
+    fim = Math.min(fim, ANO_MAX * 12 + 11);
+    for (let k = a0; k <= fim; k++) {
+      const y = Math.floor(k / 12), m = k % 12, rm = y + "-" + String(m + 1).padStart(2, "0"), id = 1e13 + r.id * 1300 + (y - 2000) * 12 + m;
+      if (y < ANO_MIN || ids.has(id) || ap.has(id)) continue;
+      const dd = Math.min(r.dia, new Date(y, m + 1, 0).getDate());
+      S.lanc.push({id, data: rm + "-" + String(dd).padStart(2, "0"), valor: r.valor, desc: r.desc, cat: r.cat, pag: r.pag, rid: r.id, rm});
+      ids.add(id); mudou = true;
+    }
+  }
   return mudou;
 }
 const padraoBase = () => ({
@@ -163,7 +188,7 @@ const padraoBase = () => ({
   cats:["Moradia:Fixa","Mercado:Variável","Educação:Fixa","Esportes e academia:Fixa","Contas da casa:Fixa","Telefonia:Fixa","Transporte:Variável","Saúde:Variável","Lazer e restaurantes:Variável","Vestuário:Variável","Assinaturas:Fixa","Investir:Variável","Juros e encargos:Variável","Outros:Variável"]
         .map(s => ({n:s.split(":")[0], tipo:s.split(":")[1], orc:0, inv:s.startsWith("Investir")})),
   pags:["Cartão 1","Cartão 2","Pix / Débito","Dinheiro","Boleto"],
-  lanc:[], parc:[],
+  lanc:[], parc:[], rec:[],
   renda:{
     t1: doze(() => ({sal:0,fam:0,inss:0,sind:0,grat:0,extra:0,d13:0,fer:0})),
     t2: doze(() => ({sal:0,fam:0,inss:0,sind:0,grat:0,extra:0,d13:0,fer:0}))
@@ -180,7 +205,8 @@ function comPerfil(o) {
 const padrao = () => comPerfil(padraoBase());
 let S = JSON.parse(localStorage.getItem("fin") || "null") || padrao();
 if (ajustarDados()) localStorage.setItem("fin", JSON.stringify(S));
-let tab = "painel", rt = "t1";
+let recup = typeof location != "undefined" && /type=recovery/.test(location.hash || "");   // abriu pelo link de "esqueci minha senha"?
+let tab = (() => { try { return localStorage.getItem("fin_inicio") == "despesas" ? "despesas" : "painel"; } catch (x) { return "painel"; } })(), rt = "t1";
 let mes = new Date().getFullYear() == S.ano ? new Date().getMonth() : 0;   // mês selecionado (0 a 11)
 
 // ===== 2. CÁLCULOS (as fórmulas da planilha) =====
@@ -204,7 +230,7 @@ const opts = (a, sel) => a.map(x => `<option ${x == sel ? "selected" : ""}>${esc
 const liquida = r => r.sal + r.fam - r.inss - r.sind + r.grat + r.extra + r.d13 + r.fer;
 const ativa = k => !(S.ativo && S.ativo[k] === false);   // a renda desta pessoa está ligada? (ligada por padrão)
 const receita = m => (ativa("t1") ? liquida(S.renda.t1[m]) : 0) + (ativa("t2") ? liquida(S.renda.t2[m]) : 0);
-const dataMes = d => ({a:+d.slice(0,4), m:+d.slice(5,7) - 1});
+const dataMes = d => ({a:+d.slice(0,4), m:+d.slice(5,7) - 1, d:+d.slice(8,10) || 1});
 const lancMes = (m, a = S.ano) => S.lanc.filter(l => { const x = dataMes(l.data); return x.a == a && x.m == m; });
 
 // Parcelas: índice do mês (jan do ano = 1). Mesma lógica da aba Parcelas da planilha.
@@ -217,6 +243,9 @@ const invCat = c => S.cats.some(x => x.n == c && x.inv);   // a categoria conta 
 const gastoMes = (m, a = S.ano) => soma(lancMes(m, a).filter(l => !invCat(l.cat)).map(l => l.valor)) + soma(S.parc.filter(p => !invCat(p.cat)).map(p => parcMes(p, m, a)));
 const invMes = (m, a = S.ano) => soma(lancMes(m, a).filter(l => invCat(l.cat)).map(l => l.valor)) + soma(S.parc.filter(p => invCat(p.cat)).map(p => parcMes(p, m, a)));
 const saldoMes = (m, a = S.ano) => receita(m) - gastoMes(m, a) - invMes(m, a);   // o que sobra no mês depois de despesas e investimentos
+// Categorias que já passaram (ou chegaram perto) do orçamento mensal: [{n, real, orc, p}], da mais estourada para a menos.
+const estouros = m => S.cats.filter(c => !c.inv && +c.orc > 0).map(c => ({n:c.n, real:porCat(c.n, m), orc:+c.orc})).map(c => ({...c, p:c.real / c.orc})).filter(c => c.p >= .8).sort((a, b) => b.p - a.p);
+const avisoOrc = (cat, m) => { const c = estouros(m).find(x => x.n == cat); return c ? (c.p > 1 ? "Atenção: " + cat + " passou do orçamento (" + R(c.real) + " de " + R(c.orc) + ")." : "Atenção: " + cat + " já usou " + Math.round(c.p * 100) + "% do orçamento do mês.") : ""; };
 const metaMes = m => receita(m) * (+S.meta || 0) / 100;                        // meta de poupança do mês, em reais
 const porCat = (c, m) => soma(lancMes(m).filter(l => l.cat == c).map(l => l.valor)) + soma(S.parc.filter(p => p.cat == c).map(p => parcMes(p, m)));
 const porPag = (g, m) => soma(lancMes(m).filter(l => l.pag == g).map(l => l.valor)) + soma(S.parc.filter(p => p.pag == g).map(p => parcMes(p, m)));
@@ -264,6 +293,7 @@ function vPainel() {
       <div class="prow"><span>Investido <b>${R(inv)}</b>${metaR ? " de " + R(metaR) : ""}</span>${metaR ? `<span class="${batida ? "ok" : ""}">${batida ? "Meta do mês batida" : "faltam " + R(falta)}</span>` : ""}</div>
       ${metaR ? `<div class="pbar"><i class="${batida ? "ok" : ""}" style="width:${pct}%"></i></div>` : ""}
       <small>Acumulado até ${NOMES[mes].toLowerCase()}: ${R(invAc)}${metaAc ? " de " + R(metaAc) + (faltaAc > 0.005 ? ", faltam " + R(faltaAc) : ", em dia") : ""}</small></div></div>
+  ${(() => { const e = estouros(mes); return e.length ? `<div class="alerta ${e.some(c => c.p > 1) ? "red" : ""}" role="button" tabindex="0" onclick="tab='despesas';visao='cat';abDesp=true;msgInv='';render();scrollTo(0,0)"><b>Atenção ao orçamento de ${NOMES[mes].toLowerCase()}</b>${e.map(c => `<div>${esc(c.n)}: ${R(c.real)} de ${R(c.orc)} (${Math.round(c.p * 100)}%)</div>`).join("")}</div>` : ""; })()}
   <div class="sheet"><h2>Receita e despesa no ano</h2>
     <div class="fil"><label>Ver os totais de</label><select onchange="per=this.value;render()">${opGrupo("Meses", NOMES.map((n, i) => ["m" + i, n + " de " + S.ano]))}${opGrupo("Trimestres", [["t0", "1º trimestre (jan a mar)"], ["t1", "2º trimestre (abr a jun)"], ["t2", "3º trimestre (jul a set)"], ["t3", "4º trimestre (out a dez)"]])}${opGrupo("Semestres", [["s0", "1º semestre (jan a jun)"], ["s1", "2º semestre (jul a dez)"]])}${opGrupo("Ano", [["a", "Ano todo de " + S.ano]])}</select></div>
     <div class="row"><span>Receita</span><b>${R(rP)}</b></div>
@@ -274,6 +304,9 @@ function vPainel() {
     <div class="lbl vals">${doze((_, m) => `<span>${gastoMes(m) ? k(gastoMes(m)) : "·"}</span>`).join("")}</div>`;
 }
 
+const ult = (() => { try { return JSON.parse(localStorage.getItem("fin_ult") || "{}"); } catch (x) { return {}; } })();   // última categoria e forma de pagamento usadas neste aparelho
+const lembrarUlt = (c, g) => { ult.c = c; ult.g = g; try { localStorage.setItem("fin_ult", JSON.stringify(ult)); } catch (x) {} };
+let abFix = false;     // cartão "Despesas fixas" aberto?
 let fCat = "", fPag = "", ordem = "data";   // filtros e ordem da lista "Despesas do mês"
 let abDesp = false;   // cartão "Despesas do mês" aberto? (começa recolhido: a aba mostra só o Lançar despesa)
 let visao = "lista";  // o que a aba Despesas mostra no cartão do mês: "lista" (lançamentos), "cat" (por categoria) ou "pag" (por pagamento)
@@ -296,15 +329,17 @@ function vDespesas() {
   }).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}`;
   const corpoPag = `${pags.length ? pags.map(g => `<div class="row"><span>${esc(g.n)}</span><b>${R(g.v)}</b></div>`).join("") : `<div class="empty">Nenhum gasto neste mês.</div>`}`;
   let ed = null;
-  if (edit) { const o = (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id); if (o) ed = edit.t == "l" ? {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.data, n:1, min:ANO_MIN + "-01-01"} : {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.ini + "-01", n:o.n, min:o.ini < ANO_MIN + "-01" ? o.ini + "-01" : ANO_MIN + "-01-01"}; else edit = null; }
+  if (edit) { const o = (edit.t == "l" ? S.lanc : S.parc).find(x => x.id == edit.id); if (o) ed = edit.t == "l" ? {rid:o.rid, v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.data, n:1, min:ANO_MIN + "-01-01"} : {v:o.valor, d:o.desc, c:o.cat, g:o.pag, dt:o.ini + "-01", n:o.n, min:o.ini < ANO_MIN + "-01" ? o.ini + "-01" : ANO_MIN + "-01-01"}; else edit = null; }
   const pr = !ed && pre ? pre : null; pre = null;                          // usa a sugestão uma vez só
   const form = `<h2>${ed ? "Editar lançamento" : "Lançar despesa"}</h2>
     <label id="lvl">Valor (R$)</label><input id="lv" class="mon" inputmode="numeric" autocomplete="off" placeholder="0,00" value="${fm(ed ? ed.v : pr ? pr.v : 0)}" oninput="mascara(this);dicaInv()">
     <label>Descrição</label><input id="ld" value="${ed ? esc(ed.d) : ""}">
-    <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n), ed ? ed.c : pr && pr.c)}</select>
-    <label>Forma de pagamento</label><select id="lp">${opts(S.pags, ed && ed.g)}</select>
+    <label>Categoria</label><select id="lc" onchange="dicaInv()">${opts(S.cats.map(c => c.n), ed ? ed.c : pr ? pr.c : ult.c)}</select>
+    <label>Forma de pagamento</label><select id="lp">${opts(S.pags, ed ? ed.g : ult.g)}</select>
     <label id="ltl">Data</label><input id="lt" type="date" min="${ed ? ed.min : ANO_MIN + "-01-01"}" value="${ed ? ed.dt : pr ? pr.dt : hoje}" onchange="dicaInv()">
     <div id="boxp"><label>Parcelas (1 = gasto único)</label><input id="ln" type="number" inputmode="numeric" min="1" max="120" step="1" value="${ed ? ed.n : 1}" oninput="dicaInv()"></div>
+    ${ed ? "" : `<label class="chk" id="boxr"><input type="checkbox" id="lr"> Repetir todo mês (despesa fixa)</label>`}
+    ${ed && ed.rid ? `<p class="leg">Este lançamento é de uma despesa fixa. A alteração vale só para este mês; para mudar os próximos, use "Despesas fixas" mais abaixo.</p>` : ""}
     <p class="leg" id="dica"></p>
     ${ed ? `<button onclick="addLanc()">Salvar alterações</button><button class="sec" onclick="edit=null;render()">Cancelar</button>` : `<button onclick="addLanc()">Salvar lançamento</button>`}`;
   const fc = S.cats.some(c => c.n == fCat) ? fCat : "", fg = S.pags.includes(fPag) ? fPag : "";   // filtro que não existe mais é ignorado
@@ -325,10 +360,40 @@ function vDespesas() {
   <div class="sheet${ed ? " edit" : ""}">${form}</div>
   <details class="sheet" ${abDesp ? "open" : ""} ontoggle="abDesp=this.open"><summary>Despesas do mês${fc || fg ? " <em class=\"tag\">filtrado</em>" : ""} <span class="tot">${R(gastoMes(mes))}</span></summary>${mesSel()}
     <div class="tabs">${[["lista", "Lançamentos"], ["cat", "Categoria"], ["pag", "Pagamento"]].map(([k, n]) => `<button class="${visao == k ? "on" : ""}" onclick="visao='${k}';render()">${n}</button>`).join("")}</div>
-    ${visao == "cat" ? `<p class="leg">Quanto você gastou em cada categoria, comparado com o orçamento.</p>` + corpoCat : visao == "pag" ? `<p class="leg">Quanto foi gasto em cada forma de pagamento.</p>` + corpoPag : corpoLista}</details>`;
+    ${visao == "cat" ? `<p class="leg">Quanto você gastou em cada categoria, comparado com o orçamento.</p>` + corpoCat : visao == "pag" ? `<p class="leg">Quanto foi gasto em cada forma de pagamento.</p>` + corpoPag : corpoLista}</details>
+  ${vFixas()}`;
 
 }
 
+const ymAtual = () => S.ano + "-" + String(mes + 1).padStart(2, "0");
+const mmaa = ym => ym.slice(5) + "/" + ym.slice(0, 4);
+function alterarRec(id) {
+  const r = S.rec.find(x => x.id == id); if (!r) return;
+  const t = prompt("Novo valor de \"" + r.desc + "\" a partir de " + NOMES[mes].toLowerCase() + " de " + S.ano + " (os meses anteriores não mudam):", fm(r.valor)); if (t === null) return;
+  const v = lerMoeda(t); if (!(v > 0)) return alert("Informe um valor maior que zero.");
+  r.valor = v; S.lanc.forEach(l => { if (l.rid == id && l.rm >= ymAtual()) l.valor = v; });
+  msgInv = "Valor de " + r.desc + " alterado para " + R(v) + " a partir de " + NOMES[mes].toLowerCase() + "."; save(); render();
+}
+function encerrarRec(id) {
+  const r = S.rec.find(x => x.id == id); if (!r) return;
+  if (!confirm("Parar de repetir \"" + r.desc + "\" depois de " + NOMES[mes].toLowerCase() + " de " + S.ano + "? Os meses seguintes serão apagados e os anteriores ficam como estão.")) return;
+  const ap = (S.apagados = S.apagados || []), limite = ymAtual();
+  S.lanc.filter(l => l.rid == id && l.rm > limite).forEach(l => ap.push(l.id));
+  S.lanc = S.lanc.filter(l => !(l.rid == id && l.rm > limite));
+  r.fim = limite < r.ini ? r.ini : limite; msgInv = ""; save(); render();
+}
+function excluirRec(id) {
+  const r = S.rec.find(x => x.id == id); if (!r) return;
+  if (!confirm("Excluir a despesa fixa \"" + r.desc + "\"? Isso apaga TODOS os meses dela, inclusive os já passados.")) return;
+  const ap = (S.apagados = S.apagados || []);
+  S.lanc.filter(l => l.rid == id).forEach(l => ap.push(l.id)); ap.push(id);
+  S.lanc = S.lanc.filter(l => l.rid != id); S.rec = S.rec.filter(x => x.id != id); msgInv = ""; save(); render();
+}
+const vFixas = () => `<details class="sheet" ${abFix ? "open" : ""} ontoggle="abFix=this.open"><summary>Despesas fixas (todo mês) <span class="tot">${S.rec.length ? S.rec.length + (S.rec.length == 1 ? " item" : " itens") : ""}</span></summary>
+  <p class="leg">Aluguel, internet, assinaturas... Para criar uma, marque "Repetir todo mês" em Lançar despesa. Elas entram sozinhas, até 12 meses à frente.</p>
+  ${S.rec.length ? S.rec.map(r => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(r.desc)}<small>todo dia ${r.dia}, ${esc(r.cat)}, ${esc(r.pag)}<br>desde ${mmaa(r.ini)}${r.fim ? " até " + mmaa(r.fim) : ""}</small></span><b>${R(r.valor)}</b></div>
+    <div class="two" style="margin-top:6px"><button class="sec" style="margin:0" onclick="alterarRec(${r.id})">Alterar valor</button>${r.fim ? `<button class="x" style="width:100%;padding:11px" onclick="excluirRec(${r.id})">Excluir</button>` : `<button class="x" style="width:100%;padding:11px" onclick="encerrarRec(${r.id})">Parar de repetir</button>`}</div>
+    ${r.fim ? "" : `<button class="x" style="margin-top:6px;width:100%;padding:8px" onclick="excluirRec(${r.id})">Excluir tudo (inclui meses passados)</button>`}</div>`).join("") : `<div class="empty">Nenhuma despesa fixa ainda.</div>`}</details>`;
 let abRec = false, abMes = false;   // seções da aba Receita que estão abertas
 // Digitou um valor na receita: guarda e atualiza o líquido na hora. A tela só é redesenhada quando você sai dos campos,
 // para o teclado não fechar entre um campo e outro.
@@ -363,9 +428,11 @@ function vRenda() {
   return resumo + form + meses;
 }
 
+const tab0 = () => { try { return localStorage.getItem("fin_inicio") == "despesas" ? "despesas" : "painel"; } catch (x) { return "painel"; } };
 function vConfig() {
   return `${conta()}${meuPerfil()}<div class="sheet"><h2>Geral</h2>
     <label>Ano de referência</label><input type="number" min="${ANO_MIN}" max="${ANO_MAX}" value="${S.ano}" onchange="S.ano=Math.min(ANO_MAX,Math.max(ANO_MIN,+this.value||ANO_MIN));save();render()">
+    <label>Ao abrir o app, mostrar (só neste aparelho)</label><select onchange="try{localStorage.setItem('fin_inicio',this.value)}catch(x){}"><option value="painel" ${tab0() == "painel" ? "selected" : ""}>Painel</option><option value="despesas" ${tab0() == "despesas" ? "selected" : ""}>Despesas (lançar rápido)</option></select>
     <div class="two"><div><label>Pessoa 1</label><input value="${esc(S.t1)}" onchange="S.t1=this.value;save()"></div><div><label>Pessoa 2</label><input value="${esc(S.t2)}" onchange="S.t2=this.value;save()"></div></div>
     <div class="two"><div><label>Saldo de partida (R$)</label><input class="mon" data-neg="1" inputmode="numeric" autocomplete="off" placeholder="0,00" value="${fm(S.saldoInicial)}" oninput="mascara(this)" onchange="S.saldoInicial=lerMoeda(this.value);save()"></div><div><label>Meta de poupança (% da receita)</label><input type="number" value="${S.meta}" onchange="S.meta=+this.value;save()"></div></div>
     <p class="leg">Saldo de partida: quanto você já tinha guardado em 01/01/${ANO_MIN}. É opcional e você só mexe uma vez. Daí em diante o saldo inicial de cada mês é calculado sozinho, pelo saldo do mês anterior.</p>
@@ -401,6 +468,7 @@ function dicaInv() {
   const inv = invCat(lc.value);
   $("boxp").style.display = inv ? "none" : "";                              // investimento não parcela
   const n = inv ? 1 : Math.max(1, parseInt($("ln").value) || 1), v = lerMoeda($("lv").value);
+  if ($("boxr")) { $("boxr").style.display = n > 1 ? "none" : ""; if (n > 1) $("lr").checked = false; }   // parcelada e fixa não combinam
   $("lvl").textContent = n > 1 ? "Valor de cada parcela (R$)" : "Valor (R$)";
   $("ltl").textContent = n > 1 ? "Data da 1ª parcela" : "Data";
   const x = dataMes($("lt").value || "");
@@ -423,7 +491,7 @@ function addLanc() {
   const cat = $("lc").value, n = invCat(cat) ? 1 : (isNaN(parseInt($("ln").value)) ? 1 : parseInt($("ln").value));
   if (n < 1 || n > 120) return alert("O número de parcelas deve ficar entre 1 e 120.");
   const x = dataMes(data), desc = $("ld").value.trim(), pag = $("lp").value;
-  msgInv = "";
+  msgInv = ""; if (!velho) lembrarUlt(cat, pag);
   const mesmo = velho && ((edit.t == "p") == (n > 1));                    // mesmo tipo: edita no lugar, com o mesmo id
   if (velho && !mesmo) {                                                   // mudou de único para parcelado (ou o contrário): troca o registro
     if (edit.t == "l") S.lanc = S.lanc.filter(l => l.id != velho.id); else S.parc = S.parc.filter(q => q.id != velho.id);
@@ -434,11 +502,19 @@ function addLanc() {
     const novo = {id, desc: desc || "Compra parcelada", valor, n, ini:data.slice(0, 7), cat, pag};
     if (mesmo) S.parc = S.parc.map(q => q.id == id ? novo : q); else S.parc.push(novo);
     if (x.a == S.ano) { mes = x.m; per = null; }
-    msgInv = velho ? "Alterações salvas." : "Compra salva: " + (desc || "Compra parcelada") + ", " + n + " × " + R(valor) + " a partir de " + NOMES[x.m].toLowerCase() + " de " + x.a + ".";
+    msgInv = velho ? "Alterações salvas." : "Compra salva: " + (desc || "Compra parcelada") + ", " + n + " × " + R(valor) + " a partir de " + NOMES[x.m].toLowerCase() + " de " + x.a + "." + (x.a == S.ano ? " " + avisoOrc(cat, x.m) : "");
   } else {
+    if (!velho && $("lr") && $("lr").checked) {                            // "Repetir todo mês": cria a despesa fixa e os meses
+      S.rec.push({id: Math.floor(Date.now() / 1000), desc: desc || cat, valor, cat, pag, dia: x.d, ini: data.slice(0, 7), fim: ""});
+      gerarRec(); lembrarUlt(cat, pag);
+      if (x.a == S.ano) { mes = x.m; per = null; }
+      msgInv = "Despesa fixa criada: " + (desc || cat) + ", " + R(valor) + " todo mês a partir de " + NOMES[x.m].toLowerCase() + " de " + x.a + ". Veja e edite em \"Despesas fixas\".";
+      edit = null; save(); render(); return;
+    }
     const novo = {id, data, valor, desc, cat, pag};
+    if (mesmo && velho.rid) { novo.rid = velho.rid; novo.rm = velho.rm; }   // continua sendo o mês dessa despesa fixa
     if (mesmo) S.lanc = S.lanc.map(l => l.id == id ? novo : l); else S.lanc.push(novo);
-    if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = avisoInv(cat, x.m) || (velho ? "Alterações salvas." : "Lançamento salvo: " + (desc || cat) + ", " + R(valor) + " em " + data.split("-").reverse().join("/") + "."); }
+    if (x.a != S.ano) alert("Essa data está fora de " + S.ano + ": o lançamento não entra nos totais. Mude o ano em Ajustes."); else { mes = x.m; per = null; msgInv = (avisoInv(cat, x.m) || (velho ? "Alterações salvas." : "Lançamento salvo: " + (desc || cat) + ", " + R(valor) + " em " + data.split("-").reverse().join("/") + ".")) + (invCat(cat) ? "" : " " + avisoOrc(cat, x.m)).trimEnd(); }
   }
   edit = null; save(); render();
 }
@@ -464,7 +540,7 @@ function renomear(lista, i, novo) {
   novo = novo.trim(); if (!novo) return render();
   const velho = lista == "cats" ? S.cats[i].n : S.pags[i], campo = lista == "cats" ? "cat" : "pag";
   if (lista == "cats") S.cats[i].n = novo; else S.pags[i] = novo;
-  [...S.lanc, ...S.parc].forEach(x => { if (x[campo] == velho) x[campo] = novo; });
+  [...S.lanc, ...S.parc, ...(S.rec || [])].forEach(x => { if (x[campo] == velho) x[campo] = novo; });
   save();
 }
 function addItem(l) { if (l == "cats") S.cats.push({n:"Nova categoria", tipo:"Variável", orc:0}); else S.pags.push("Nova forma"); save(); render(); }
@@ -540,6 +616,9 @@ function mesclar(n) {
     n[k].forEach(x => { if (!ids.has(x.id)) S[k].push(x); });
     S[k] = S[k].filter(x => !ap.has(x.id));
   }
+  S.rec = S.rec || []; const rids = new Set(S.rec.map(x => x.id));          // despesas fixas: junta as dos dois lados
+  (n.rec || []).forEach(x => { if (!rids.has(x.id)) S.rec.push(x); });
+  S.rec = S.rec.filter(x => !ap.has(x.id));
 }
 
 // Mostra o estado da sincronização na tela (e guarda para quando a tela for redesenhada).
@@ -616,6 +695,7 @@ async function sair() {
 async function iniciar() {
   render();
   if (!nuvem) return;                                       // sem Supabase configurado: o app funciona só neste aparelho
+  if (nuvem.auth.onAuthStateChange) nuvem.auth.onAuthStateChange(ev => { if (ev == "PASSWORD_RECOVERY") { recup = true; render(); } });
   const { data } = await nuvem.auth.getSession();
   usuario = data.session ? data.session.user : null;
   render();
@@ -629,17 +709,38 @@ async function iniciar() {
 const vLogin = () => `<div class="hero"><p>Controle financeiro</p><div class="big" style="font-size:30px">Entrar</div><p>Seus dados ficam na nuvem e aparecem em qualquer aparelho.</p></div>
   <div class="sheet"><label>E-mail</label><input id="em" type="email" autocomplete="email" value="${esc(emailLembrado())}">
   <label>Senha (mínimo de 6 caracteres)</label><input id="se" type="password" autocomplete="current-password">
-  <button onclick="entrar()">Entrar</button><button class="sec" onclick="criarConta()">Criar conta</button></div>`;
+  <button onclick="entrar()">Entrar</button><button class="sec" onclick="criarConta()">Criar conta</button>
+  <button class="x" style="width:100%;margin-top:10px;padding:11px;border:0;color:var(--blue)" onclick="esqueciSenha()">Esqueci minha senha</button></div>`;
+const vRecuperar = () => `<div class="hero"><p>Controle financeiro</p><div class="big" style="font-size:30px">Nova senha</div><p>Escolha a nova senha da sua conta.</p></div>
+  <div class="sheet"><label>Nova senha (mínimo de 6 caracteres)</label><input id="ns" type="password" autocomplete="new-password">
+  <label>Repita a nova senha</label><input id="ns2" type="password" autocomplete="new-password">
+  <button onclick="novaSenha()">Salvar nova senha</button></div>`;
+async function esqueciSenha() {
+  const email = ($("em").value || "").trim();
+  if (!email) return alert("Digite o seu e-mail no campo E-mail e toque de novo em \"Esqueci minha senha\".");
+  const { error } = await nuvem.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  if (error) return alert("Não foi possível enviar o e-mail: " + error.message);
+  alert("Pronto. Se esse e-mail tiver conta, enviamos um link para criar uma nova senha. Abra o e-mail neste aparelho e toque no link.");
+}
+async function novaSenha() {
+  const a = $("ns").value, b = $("ns2").value;
+  if (a.length < 6) return alert("A senha precisa ter pelo menos 6 caracteres.");
+  if (a != b) return alert("As duas senhas não são iguais.");
+  const { data, error } = await nuvem.auth.updateUser({ password: a });
+  if (error) return alert("Não foi possível trocar a senha: " + error.message);
+  recup = false; history.replaceState(null, "", location.pathname);
+  usuario = data.user; lembrarEmail(usuario.email); alert("Senha trocada."); await carregar(true); render();
+}
 const conta = () => nuvem && usuario ? `<div class="sheet"><h2>Conta</h2><div class="row"><span>${esc(usuario.email)}<small>Sincronização</small></span><b id="st" style="max-width:55%;text-align:right;font-size:13px">${esc(status || "—")}</b></div><button class="sec" id="bsync" onclick="sincronizarAgora()">Sincronizar agora</button><button class="sec" onclick="sair()">Sair</button></div>` : "";
 const meuPerfil = () => typeof PERFIL !== "undefined" ? `<div class="sheet"><h2>Meus dados iniciais</h2><p class="leg">Preenche nomes e rendas a partir do arquivo perfil.js, que só existe no seu computador.</p><button class="sec" onclick="aplicarPerfil()">Aplicar meus dados</button></div>` : "";
 
 // ===== 5. INÍCIO =====
 function render() {
   if (aviso) { $("v").innerHTML = `<div class="sheet"><h2>Configuração</h2><p>${aviso}</p></div>`; return; }
-  const t = nuvem && !usuario ? "login" : tab;
-  $("v").innerHTML = {login:vLogin, painel:vPainel, renda:vRenda, despesas:vDespesas, config:vConfig}[t]();
-  document.body.classList.toggle("app", t != "login");   // visual com as cores do ícone, só depois do login
-  document.querySelector("nav").style.display = t == "login" ? "none" : "flex";
+  const t = nuvem && recup ? "recuperar" : nuvem && !usuario ? "login" : tab;
+  $("v").innerHTML = {login:vLogin, recuperar:vRecuperar, painel:vPainel, renda:vRenda, despesas:vDespesas, config:vConfig}[t]();
+  document.body.classList.toggle("app", t != "login" && t != "recuperar");   // visual com as cores do ícone, só depois do login
+  document.querySelector("nav").style.display = t == "login" || t == "recuperar" ? "none" : "flex";
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.t == t));
   if (t == "despesas") dicaInv();
 }
