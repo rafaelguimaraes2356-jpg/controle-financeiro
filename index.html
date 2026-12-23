@@ -103,7 +103,7 @@ body.app .lbl span.sel{color:var(--fundo)}
 .prow .txv{color:#7fd0ff;font-size:15px}.prow .txv.pos{color:#8ee6bd}
 @media (max-width:380px){.prow .lg{display:none}.prow .pp{display:inline-block}.prow .pp::first-letter{text-transform:uppercase}.hero .top select{font-size:14px;padding:7px 8px;max-width:58%}.pill{font-size:11.5px;padding:6px 9px}.pill b{font-size:12px}}
 .ic{flex:none}
-.alerta{background:#fff4e0;color:#7a4b00;border-radius:12px;padding:11px 14px;margin:0 0 12px;font-size:13.5px;cursor:pointer}.alerta b{display:block;margin-bottom:3px}.alerta.red{background:#fde7e4;color:#8f1f17}
+.alerta{background:#fff4e0;color:#7a4b00;border-radius:12px;padding:11px 14px;margin:0 0 12px;font-size:13.5px;cursor:pointer}.alerta b{display:block;margin-bottom:3px}.alerta.info{background:#e3eeff;color:#1F3864}.alerta.red{background:#fde7e4;color:#8f1f17}
 .tag{font-style:normal;font-size:11px;font-weight:600;background:#e3eeff;color:#1F3864;border-radius:8px;padding:1px 7px;margin-left:4px;vertical-align:middle}
 .sheet.edit{box-shadow:0 0 0 2px var(--acc)}
 button.x.ed,body.app button.x.ed{color:#1F3864;border-color:#c5d3ee}
@@ -131,10 +131,13 @@ body.app .tabs button{background:#e6ebf6;color:#1F3864}body.app .tabs button.on{
 .mm{display:grid;grid-template-columns:.9fr 1fr 1fr 1.1fr;gap:4px;padding:9px 4px;border-bottom:1px solid var(--line);font-size:12.5px;cursor:pointer}.mm span:not(:first-child),.mm b{text-align:right}
 .mm.cab{cursor:default;font-weight:700;color:#1F3864;font-size:12px}.mm.sel{background:#e3eeff;border-radius:6px;font-weight:700}
 button.perigo,body.app button.perigo{background:#fdecea;color:#b3261e;font-weight:700}
+#rel{display:none}
+@media print{html,body,body.app{background:#fff!important}body>*:not(#rel){display:none!important}#rel{display:block;color:#000;font:12px Arial,sans-serif}#rel h1{font-size:20px;margin:0}#rel h2{font-size:14px;margin:18px 0 4px}#rel table{width:100%;border-collapse:collapse}#rel th,#rel td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:top}#rel .n{text-align:right;white-space:nowrap}#rel small{color:#555}}
 </style>
 </head>
 <body>
 <main id="v"></main>
+<div id="rel"></div>
 <nav>
   <button data-t="painel">Painel</button><button data-t="renda">Receita</button><button data-t="despesas">Despesas</button><button data-t="config">Ajustes</button>
 </nav>
@@ -280,6 +283,22 @@ function vPainel() {
   const rP = soma(ms.map(m => receita(m))), dP = soma(ms.map(m => gastoMes(m))), iP = soma(ms.map(m => invMes(m)));
   const iniP = saldoInicialDe(S.ano, ms[0]), sP = iniP + rP - dP - iP;
   const mx = Math.max(1, ...doze((_, m) => Math.max(receita(m), gastoMes(m))));
+  // Comparação da despesa com o mês anterior (só quando o filtro é um mês e o mês anterior existe no app).
+  let cmp = "";
+  if (ms.length == 1) {
+    const pm = mes ? mes - 1 : 11, py = mes ? S.ano : S.ano - 1, ant = py >= ANO_MIN ? gastoMes(pm, py) : 0;
+    if (ant > 0.005) {
+      const dif = (dP - ant) / ant * 100, ab = Math.abs(Math.round(dif));
+      cmp = ab < 1 ? `<small>igual a ${NOMES[pm].toLowerCase()} (${R(ant)})</small>` : `<small style="color:${dif > 0 ? "#b3261e" : "#1b7f5c"}">${dif > 0 ? "+" : "−"}${ab}% em relação a ${NOMES[pm].toLowerCase()} (${R(ant)})</small>`;
+    }
+  }
+  // Lembrete dentro do app: depois das 18h, se hoje ainda não tem nenhum lançamento seu (despesas fixas automáticas não contam).
+  const lembrete = (() => {
+    const agora = new Date(), hoje = new Date(agora.getTime() - agora.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    let visto = ""; try { visto = localStorage.getItem("fin_lembrou") || ""; } catch (x) {}
+    if (agora.getHours() < 18 || visto == hoje || hoje < ANO_MIN + "-01-01" || S.lanc.some(l => l.data == hoje && !l.rid)) return "";
+    return `<div class="alerta info" role="button" tabindex="0" onclick="tab='despesas';msgInv='';render();scrollTo(0,0)"><b>Já lançou os gastos de hoje?</b>Ainda não há nenhum lançamento seu hoje. Toque aqui para lançar.<button class="x" style="display:block;margin:8px 0 0;padding:6px 12px;width:auto" onclick="event.stopPropagation();dispensarLembrete('${hoje}')">Hoje não tive gastos</button></div>`;
+  })();
   const k = v => v >= 1000 ? (v / 1000).toFixed(1).replace(".", ",") + "k" : String(Math.round(v));   // 1500 -> 1,5k
   const seta = (c, d) => `<svg class="ic" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   return `<div class="hero"><div class="top">${mesSel()}
@@ -293,11 +312,12 @@ function vPainel() {
       <div class="prow"><span>Investido <b>${R(inv)}</b>${metaR ? " de " + R(metaR) : ""}</span>${metaR ? `<span class="${batida ? "ok" : ""}">${batida ? "Meta do mês batida" : "faltam " + R(falta)}</span>` : ""}</div>
       ${metaR ? `<div class="pbar"><i class="${batida ? "ok" : ""}" style="width:${pct}%"></i></div>` : ""}
       <small>Acumulado até ${NOMES[mes].toLowerCase()}: ${R(invAc)}${metaAc ? " de " + R(metaAc) + (faltaAc > 0.005 ? ", faltam " + R(faltaAc) : ", em dia") : ""}</small></div></div>
+  ${lembrete}
   ${(() => { const e = estouros(mes); return e.length ? `<div class="alerta ${e.some(c => c.p > 1) ? "red" : ""}" role="button" tabindex="0" onclick="tab='despesas';visao='cat';abDesp=true;msgInv='';render();scrollTo(0,0)"><b>Atenção ao orçamento de ${NOMES[mes].toLowerCase()}</b>${e.map(c => `<div>${esc(c.n)}: ${R(c.real)} de ${R(c.orc)} (${Math.round(c.p * 100)}%)</div>`).join("")}</div>` : ""; })()}
   <div class="sheet"><h2>Receita e despesa no ano</h2>
     <div class="fil"><label>Ver os totais de</label><select onchange="per=this.value;render()">${opGrupo("Meses", NOMES.map((n, i) => ["m" + i, n + " de " + S.ano]))}${opGrupo("Trimestres", [["t0", "1º trimestre (jan a mar)"], ["t1", "2º trimestre (abr a jun)"], ["t2", "3º trimestre (jul a set)"], ["t3", "4º trimestre (out a dez)"]])}${opGrupo("Semestres", [["s0", "1º semestre (jan a jun)"], ["s1", "2º semestre (jul a dez)"]])}${opGrupo("Ano", [["a", "Ano todo de " + S.ano]])}</select></div>
     <div class="row"><span>Receita</span><b>${R(rP)}</b></div>
-    <div class="row"><span>Despesa${iP ? `<small>sem os ${R(iP)} investidos</small>` : ""}</span><b>${R(dP)}</b></div>
+    <div class="row"><span>Despesa${iP ? `<small>sem os ${R(iP)} investidos</small>` : ""}${cmp}</span><b>${R(dP)}</b></div>
     <div class="row"><span>Saldo<small>no fim do período, com saldo inicial de ${R(iniP)}</small></span><b class="${sP < 0 ? "neg" : "pos"}">${R(sP)}</b></div>
     <div class="chart">${doze((_, m) => `<div class="${ms.includes(m) ? "sel " : ""}${m > mes ? "fut" : ""}" onclick="per='m${m}';render()"><i style="height:${receita(m) / mx * 100}%;background:#1b7f5c"></i><i style="height:${gastoMes(m) / mx * 100}%;background:#b3261e"></i></div>`).join("")}</div>
     <div class="lbl">${MES.map((m, i) => `<span class="${ms.includes(i) ? "sel" : ""}">${m}</span>`).join("")}</div>
@@ -361,10 +381,12 @@ function vDespesas() {
   <details class="sheet" ${abDesp ? "open" : ""} ontoggle="abDesp=this.open"><summary>Despesas do mês${fc || fg ? " <em class=\"tag\">filtrado</em>" : ""} <span class="tot">${R(gastoMes(mes))}</span></summary>${mesSel()}
     <div class="tabs">${[["lista", "Lançamentos"], ["cat", "Categoria"], ["pag", "Pagamento"]].map(([k, n]) => `<button class="${visao == k ? "on" : ""}" onclick="visao='${k}';render()">${n}</button>`).join("")}</div>
     ${visao == "cat" ? `<p class="leg">Quanto você gastou em cada categoria, comparado com o orçamento.</p>` + corpoCat : visao == "pag" ? `<p class="leg">Quanto foi gasto em cada forma de pagamento.</p>` + corpoPag : corpoLista}</details>
-  ${vFixas()}`;
+  ${vFixas()}
+  ${vImportar()}`;
 
 }
 
+const dispensarLembrete = d => { try { localStorage.setItem("fin_lembrou", d); } catch (x) {} render(); };
 const ymAtual = () => S.ano + "-" + String(mes + 1).padStart(2, "0");
 const mmaa = ym => ym.slice(5) + "/" + ym.slice(0, 4);
 function alterarRec(id) {
@@ -394,6 +416,175 @@ const vFixas = () => `<details class="sheet" ${abFix ? "open" : ""} ontoggle="ab
   ${S.rec.length ? S.rec.map(r => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(r.desc)}<small>todo dia ${r.dia}, ${esc(r.cat)}, ${esc(r.pag)}<br>desde ${mmaa(r.ini)}${r.fim ? " até " + mmaa(r.fim) : ""}</small></span><b>${R(r.valor)}</b></div>
     <div class="two" style="margin-top:6px"><button class="sec" style="margin:0" onclick="alterarRec(${r.id})">Alterar valor</button>${r.fim ? `<button class="x" style="width:100%;padding:11px" onclick="excluirRec(${r.id})">Excluir</button>` : `<button class="x" style="width:100%;padding:11px" onclick="encerrarRec(${r.id})">Parar de repetir</button>`}</div>
     ${r.fim ? "" : `<button class="x" style="margin-top:6px;width:100%;padding:8px" onclick="excluirRec(${r.id})">Excluir tudo (inclui meses passados)</button>`}</div>`).join("") : `<div class="empty">Nenhuma despesa fixa ainda.</div>`}</details>`;
+// ===== IMPORTAR EXTRATO (OFX e CSV) =====
+// Lê o arquivo no próprio aparelho (nada é enviado a lugar nenhum), mostra tudo para você conferir e só salva ao tocar em Importar.
+let imp = null, abImp = false;   // imp: {nome, raw:[{data, amt, desc, fid}], sinal:"neg"|"pos", pag, itens:[...], ign}
+const semAcento = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function numero(s) {                                                       // "R$ 1.234,56", "-45.90", "(12,00)", "1234,5" -> número
+  s = String(s || "").replace(/R\$|\s|\u00a0/g, ""); if (!s) return 0;
+  const neg = /^-|-$|^\(.*\)$/.test(s); s = s.replace(/[^\d.,]/g, "");
+  const vi = s.lastIndexOf(","), pt = s.lastIndexOf(".");
+  if (vi >= 0 && pt >= 0) s = vi > pt ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else if (vi >= 0) s = s.replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  const v = parseFloat(s); return isNaN(v) ? 0 : (neg ? -v : v);
+}
+function dataIso(s) {
+  s = String(s || "").trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)) || (m = s.match(/^(\d{4})(\d{2})(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/))) return `${m[3].length == 2 ? "20" + m[3] : m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  return "";
+}
+function parseOfx(txt) {
+  return txt.split(/<STMTTRN>/i).slice(1).map(c => {
+    const t = n => ((c.match(new RegExp("<" + n + ">([^<\\r\\n]*)", "i")) || [])[1] || "").trim();
+    return {data: dataIso(t("DTPOSTED")), amt: numero(t("TRNAMT")), desc: t("MEMO") || t("NAME"), fid: t("FITID")};
+  }).filter(r => r.data && r.amt);
+}
+function parseCsv(txt) {
+  const linhas = txt.replace(/^\ufeff/, "").split(/\r?\n/).filter(l => l.trim());
+  const sep = d => l => { const o = []; let c = "", q = false; for (const ch of l) { if (ch == '"') q = !q; else if (ch == d && !q) { o.push(c); c = ""; } else c += ch; } o.push(c); return o.map(x => x.trim()); };
+  let cols, hi = -1;                                                       // acha o separador e a linha do cabeçalho (pode haver linhas de título antes)
+  for (const d of [";", ",", "\t"]) { const c = sep(d); const i = linhas.slice(0, 15).findIndex(l => { const k = c(l); return k.length > 1 && k.some(x => /^(data|date)/.test(semAcento(x))); }); if (i >= 0) { cols = c; hi = i; break; } }
+  if (hi < 0) return {raw: [], sinal: "neg"};
+  const H = cols(linhas[hi]).map(semAcento), f = re => H.findIndex(h => re.test(h));
+  const iD = f(/^(data|date)/), iV = f(/^(valor|amount|value)/), iS = f(/saida|debito/), iE = f(/entrada|credito/), iId = f(/identificador|^id$/);
+  let iT = f(/descri|title|historico|estabelecimento|lancamento|memo|nome/); if (iT < 0) iT = f(/categoria|category/);
+  const raw = linhas.slice(hi + 1).map(l => {
+    const c = cols(l), data = dataIso(c[iD]); if (!data) return null;
+    const amt = iV >= 0 ? numero(c[iV]) : -Math.abs(numero(c[iS])) + Math.abs(numero(c[iE]));
+    return {data, amt, desc: c[iT] || "", fid: iId >= 0 ? c[iId] : ""};
+  }).filter(r => r && r.amt);
+  return {raw, sinal: H.includes("title") ? "pos" : "neg"};                // fatura do Nubank (title): gasto é positivo
+}
+// Aprende com o que você já lançou: descrição parecida -> categoria que você mais usou.
+const chaveDesc = s => semAcento(s).replace(/[^a-z]/g, "").slice(0, 10);
+function sugerirCat(desc) {
+  const cont = {}; S.lanc.forEach(l => { if (l.desc && !l.rid) { const k = chaveDesc(l.desc); if (k) { cont[k] = cont[k] || {}; cont[k][l.cat] = (cont[k][l.cat] || 0) + 1; } } });
+  const k = chaveDesc(desc), a = cont[k]; if (k && a) { const c = Object.keys(a).sort((x, y) => a[y] - a[x])[0]; if (S.cats.some(x => x.n == c)) return c; }
+  const n = semAcento(desc), acha = alvo => (S.cats.find(c => semAcento(c.n).includes(alvo)) || {}).n;
+  const regras = [[/aplicac|rdb|cdb|tesouro|investiment/, null], [/mercado|supermerc|atacad|assai|carrefour|hortifruti|acougue|feira/, "mercado"], [/uber|99 ?pop|posto|combust|ipiranga|shell|estacionamento|onibus|metro/, "transporte"],
+    [/ifood|restaurante|lanch|pizza|padaria|bar |cafe|burger|mcdonald|sorvet/, "lazer"], [/farmac|drog|hospital|clinica|unimed|laborat|medic/, "saude"], [/netflix|spotify|prime|disney|youtube|globoplay|assinatura/, "assinatura"],
+    [/energia|coelba|neoenergia|\bluz\b/, "luz"], [/embasa|saneamento|\bagua\b/, "agua"], [/\bvivo\b|\btim\b|\bclaro\b|\boi\b|telefon|celular/, "telefone"], [/escola|colegio|mensalidade|faculdade/, "escola"], [/academia|smart ?fit/, "atividade"],
+    [/roupa|calcad|renner|riachuelo|c&a|zara/, "vestu"]];
+  for (const [re, alvo] of regras) if (re.test(n)) { const c = alvo ? acha(alvo) : (S.cats.find(x => x.inv) || {}).n; if (c) return c; }
+  return acha("outro") || S.cats[0].n;
+}
+function montarItens() {
+  const gasto = r => imp.sinal == "neg" ? r.amt < 0 : r.amt > 0;
+  const gastos = imp.raw.filter(gasto), validos = gastos.filter(r => r.data >= ANO_MIN + "-01-01");
+  imp.ign = imp.raw.length - validos.length;
+  imp.itens = validos.map(r => {
+    const valor = Math.abs(r.amt), n = semAcento(r.desc), notas = [];
+    const dup = S.lanc.some(l => (r.fid && l.fid == r.fid) || (l.data == r.data && Math.abs(l.valor - valor) < .005));
+    if (dup) notas.push("possível duplicado: já existe um lançamento igual");
+    if (/pagamento (de )?fatura|pgto fatura|fatura (do )?cartao|pagamento recebido|pagamento on ?line/.test(n)) notas.push("parece pagamento de fatura (já contado nas compras do cartão)");
+    if (/\b\d{1,2}\/\d{1,2}\b|parcela|\bparc\b/.test(n)) notas.push("parcela: se já cadastrou a compra parcelada, deixe desmarcada");
+    return {data: r.data, valor, desc: r.desc || "Sem descrição", fid: r.fid, cat: sugerirCat(r.desc), on: !notas.length, nota: notas.join("; ")};
+  });
+}
+function lerExtrato(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    let txt; try { txt = new TextDecoder("utf-8", {fatal: true}).decode(r.result); } catch (x) { txt = new TextDecoder("windows-1252").decode(r.result); }
+    let res; try { res = /<STMTTRN>/i.test(txt) ? {raw: parseOfx(txt), sinal: "neg"} : parseCsv(txt); } catch (x) { res = {raw: []}; }
+    if (!res.raw.length) { alert("Não encontrei movimentações nesse arquivo. Use um OFX ou CSV baixado do aplicativo ou site do banco."); return; }
+    imp = {nome: f.name, raw: res.raw, sinal: res.sinal, pag: S.pags.includes(ult.g) ? ult.g : S.pags[0]}; montarItens(); abImp = true; render();
+  };
+  r.readAsArrayBuffer(f); e.target.value = "";
+}
+function importarItens() {
+  const sel = imp.itens.filter(i => i.on); if (!sel.length) return alert("Marque pelo menos um lançamento.");
+  const base = Date.now(); let tot = 0;
+  sel.forEach((i, n) => { tot += i.valor; S.lanc.push({id: base + n, data: i.data, valor: i.valor, desc: i.desc, cat: i.cat, pag: imp.pag, ...(i.fid ? {fid: i.fid} : {})}); });
+  const m = dataMes(sel[0].data); if (m.a == S.ano) { mes = m.m; per = null; }
+  msgInv = sel.length + (sel.length == 1 ? " lançamento importado" : " lançamentos importados") + " (" + R(tot) + ")."; imp = null; save(); render(); scrollTo(0, 0);
+}
+const vImportar = () => `<details class="sheet" ${abImp ? "open" : ""} ontoggle="abImp=this.open"><summary>Importar extrato do banco</summary>
+  <p class="leg">Aceita OFX (conta corrente e cartão) e CSV (como a fatura do Nubank). O arquivo é lido só neste aparelho, você confere tudo e nada é salvo antes de tocar em Importar.</p>
+  <input type="file" accept=".ofx,.qfx,.csv,.txt" onchange="lerExtrato(event)">
+  ${imp ? (() => { const sel = imp.itens.filter(i => i.on); return `<p class="leg">${esc(imp.nome)}: ${imp.raw.length} movimentações, ${imp.itens.length} gastos para conferir${imp.ign ? " (" + imp.ign + " ignoradas: entradas ou anteriores a " + ANO_MIN + ")" : ""}.</p>
+    <label>Quais valores do arquivo são gastos?</label><select onchange="imp.sinal=this.value;montarItens();render()"><option value="neg" ${imp.sinal == "neg" ? "selected" : ""}>Os negativos (extrato de conta, OFX)</option><option value="pos" ${imp.sinal == "pos" ? "selected" : ""}>Os positivos (fatura de cartão)</option></select>
+    <label>Forma de pagamento deste arquivo</label><select onchange="imp.pag=this.value">${opts(S.pags, imp.pag)}</select>
+    ${imp.itens.length ? imp.itens.map((i, k) => `<div class="row" style="display:block"><label class="chk" style="margin:0"><input type="checkbox" ${i.on ? "checked" : ""} onchange="imp.itens[${k}].on=this.checked;render()"><span>${esc(i.desc)}<small>${i.data.split("-").reverse().join("/")} · <b>${R(i.valor)}</b>${i.nota ? "<br>" + esc(i.nota) : ""}</small></span></label>
+      <select onchange="imp.itens[${k}].cat=this.value">${opts(S.cats.map(c => c.n), i.cat)}</select></div>`).join("") : `<div class="empty">Nenhum gasto encontrado com esse critério. Tente trocar "Quais valores são gastos".</div>`}
+    <button onclick="importarItens()" ${sel.length ? "" : "disabled"}>Importar ${sel.length} ${sel.length == 1 ? "lançamento" : "lançamentos"} (${R(soma(sel.map(i => i.valor)))})</button><button class="sec" onclick="imp=null;render()">Cancelar</button>`; })() : ""}</details>`;
+
+// ===== RELATÓRIO (Excel e PDF) =====
+let relP = "";
+const relPer = () => relP || "m" + mes;
+function dadosRel() {
+  const p = relPer(), ms = mesesDe(p);
+  const nome = p[0] == "m" ? NOMES[ms[0]] + " de " + S.ano : p[0] == "t" ? (+p.slice(1) + 1) + "º trimestre de " + S.ano : p[0] == "s" ? (+p.slice(1) + 1) + "º semestre de " + S.ano : "Ano todo de " + S.ano;
+  const rec = soma(ms.map(m => receita(m))), des = soma(ms.map(m => gastoMes(m))), inv = soma(ms.map(m => invMes(m))), ini = saldoInicialDe(S.ano, ms[0]);
+  const linhas = [];
+  ms.forEach(m => {
+    lancMes(m).forEach(l => linhas.push({ord: l.data, data: l.data.split("-").reverse().join("/"), desc: l.desc || l.cat, cat: l.cat, pag: l.pag, valor: l.valor, tipo: invCat(l.cat) ? "Investimento" : l.rid ? "Despesa fixa" : "Único"}));
+    S.parc.forEach(q => { const v = parcMes(q, m); if (v > 0) linhas.push({ord: S.ano + "-" + String(m + 1).padStart(2, "0") + "-99", data: "parcela de " + String(m + 1).padStart(2, "0") + "/" + S.ano, desc: q.desc, cat: q.cat, pag: q.pag, valor: v, tipo: "Parcela " + (m + 2 - idx(q)) + "/" + q.n}); });
+  });
+  linhas.sort((a, b) => a.ord.localeCompare(b.ord));
+  return {nome, rec, des, inv, ini, sal: ini + rec - des - inv,
+    cats: S.cats.map(c => ({n: c.n, real: soma(ms.map(m => porCat(c.n, m))), orc: (+c.orc || 0) * ms.length})).filter(c => c.real || c.orc),
+    pags: S.pags.map(g => ({n: g, v: soma(ms.map(m => porPag(g, m)))})).filter(g => g.v), linhas};
+}
+// Planilha .xlsx feita à mão (um .xlsx é um zip de arquivos XML), sem biblioteca nenhuma.
+const crcTab = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcTab[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zip(arqs) {
+  const enc = new TextEncoder(), loc = [], cen = [], u16 = v => [v & 255, v >> 8 & 255], u32 = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24 & 255]; let pos = 0;
+  for (const f of arqs) {
+    const nome = enc.encode(f.n), d = enc.encode(f.d), crc = crc32(d), c = [...u32(crc), ...u32(d.length), ...u32(d.length)], nl = [...u16(nome.length), ...u16(0)];
+    const lh = [0x50, 0x4b, 3, 4, ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0x21), ...c, ...nl];
+    cen.push([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0x21), ...c, ...nl, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(pos), ...nome]);
+    loc.push(lh, nome, d); pos += lh.length + nome.length + d.length;
+  }
+  const cd = cen.flat(), fim = [0x50, 0x4b, 5, 6, ...u16(0), ...u16(0), ...u16(arqs.length), ...u16(arqs.length), ...u32(cd.length), ...u32(pos), ...u16(0)];
+  const partes = [...loc.map(x => x instanceof Uint8Array ? x : Uint8Array.from(x)), Uint8Array.from(cd), Uint8Array.from(fim)];
+  const out = new Uint8Array(partes.reduce((s, x) => s + x.length, 0)); let o = 0; partes.forEach(x => { out.set(x, o); o += x.length; }); return out;
+}
+const xmlSafe = s => esc(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+function folha(linhas, larguras) {                                          // célula: texto, número, ou {v, s} (s: 1 negrito, 2 dinheiro, 3 negrito+dinheiro)
+  const col = i => String.fromCharCode(65 + i);
+  const rows = linhas.map((r, i) => `<row r="${i + 1}">${r.map((c, j) => { const o = c !== null && typeof c == "object" ? c : {v: c}; if (o.v === "" || o.v == null) return ""; const ref = col(j) + (i + 1);
+    return typeof o.v == "number" ? `<c r="${ref}" s="${o.s || 0}"><v>${o.v}</v></c>` : `<c r="${ref}" s="${o.s || 0}" t="inlineStr"><is><t xml:space="preserve">${xmlSafe(o.v)}</t></is></c>`; }).join("")}</row>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>${larguras.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows}</sheetData></worksheet>`;
+}
+function xlsxRel() {
+  const r = dadosRel(), B = v => ({v, s: 1}), M = v => ({v: Math.round(v * 100) / 100, s: 2}), MB = v => ({v: Math.round(v * 100) / 100, s: 3});
+  const resumo = [[B("Relatório financeiro")], [r.nome], [], ["Saldo inicial", M(r.ini)], ["Receita", M(r.rec)], ["Despesa", M(r.des)], ["Investido", M(r.inv)], [B("Saldo final"), MB(r.sal)], [],
+    [B("Por categoria"), B("Gasto"), B("Orçamento"), B("% do orçamento")], ...r.cats.map(c => [c.n, M(c.real), c.orc ? M(c.orc) : "", c.orc ? Math.round(c.real / c.orc * 100) + "%" : ""]), [],
+    [B("Por forma de pagamento"), B("Gasto")], ...r.pags.map(g => [g.n, M(g.v)])];
+  const lanc = [[B("Data"), B("Descrição"), B("Categoria"), B("Pagamento"), B("Valor"), B("Tipo")], ...r.linhas.map(l => [l.data, l.desc, l.cat, l.pag, M(l.valor), l.tipo]), [], ["", "", "", B("Total de despesas"), MB(soma(r.linhas.filter(l => l.tipo != "Investimento").map(l => l.valor)))]];
+  const ns = "http://schemas.openxmlformats.org/", H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  return zip([
+    {n: "[Content_Types].xml", d: H + `<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`},
+    {n: "_rels/.rels", d: H + `<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {n: "xl/workbook.xml", d: H + `<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships"><sheets><sheet name="Resumo" sheetId="1" r:id="rId1"/><sheet name="Lançamentos" sheetId="2" r:id="rId2"/></sheets></workbook>`},
+    {n: "xl/_rels/workbook.xml.rels", d: H + `<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${ns}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+    {n: "xl/styles.xml", d: H + `<styleSheet xmlns="${ns}spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`},
+    {n: "xl/worksheets/sheet1.xml", d: folha(resumo, [30, 16, 16, 16])},
+    {n: "xl/worksheets/sheet2.xml", d: folha(lanc, [20, 34, 22, 20, 14, 16])}]);
+}
+function baixarXlsx() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([xlsxRel()], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+  a.download = "relatorio-" + relPer() + "-" + S.ano + ".xlsx"; a.click();
+}
+function htmlRel() {
+  const r = dadosRel(), t = (cab, linhas) => `<table><tr>${cab.map((c, i) => `<th class="${i ? "n" : ""}">${c}</th>`).join("")}</tr>${linhas.map(l => `<tr>${l.map((c, i) => `<td class="${i ? "n" : ""}">${c}</td>`).join("")}</tr>`).join("")}</table>`;
+  return `<h1>Relatório financeiro</h1><p>${esc(r.nome)}</p>
+    ${t(["Resumo", "Valor"], [["Saldo inicial", R(r.ini)], ["Receita", R(r.rec)], ["Despesa", R(r.des)], ["Investido", R(r.inv)], ["<b>Saldo final</b>", "<b>" + R(r.sal) + "</b>"]])}
+    <h2>Por categoria</h2>${t(["Categoria", "Gasto", "Orçamento"], r.cats.map(c => [esc(c.n), R(c.real), c.orc ? R(c.orc) : "—"]))}
+    <h2>Por forma de pagamento</h2>${t(["Pagamento", "Gasto"], r.pags.map(g => [esc(g.n), R(g.v)]))}
+    <h2>Lançamentos (${r.linhas.length})</h2>${t(["Data / descrição", "Valor"], r.linhas.map(l => [`${esc(l.data)} · ${esc(l.desc)}<br><small>${esc(l.cat)}, ${esc(l.pag)}, ${esc(l.tipo)}</small>`, R(l.valor)]))}`;
+}
+function gerarPdf() { $("rel").innerHTML = htmlRel(); if (typeof window.print == "function") window.print(); else alert("Este navegador não consegue abrir a impressão."); }
+const vRelatorio = () => `<div class="sheet"><h2>Relatórios</h2><p class="leg">Receita, despesa, categorias, formas de pagamento e todos os lançamentos do período. O Excel abre no Excel e no Google Planilhas. Para o PDF, o aparelho abre a impressão: escolha "Salvar como PDF".</p>
+  <label>Período</label><select onchange="relP=this.value;render()">${(() => { const sel = relPer(), g = (t, a) => `<optgroup label="${t}">${a.map(([v, n]) => `<option value="${v}" ${v == sel ? "selected" : ""}>${n}</option>`).join("")}</optgroup>`;
+    return g("Meses", NOMES.map((n, i) => ["m" + i, n + " de " + S.ano])) + g("Trimestres", [["t0", "1º trimestre"], ["t1", "2º trimestre"], ["t2", "3º trimestre"], ["t3", "4º trimestre"]]) + g("Semestres", [["s0", "1º semestre"], ["s1", "2º semestre"]]) + g("Ano", [["a", "Ano todo de " + S.ano]]); })()}</select>
+  <button onclick="baixarXlsx()">Baixar Excel (.xlsx)</button><button class="sec" onclick="gerarPdf()">Gerar PDF</button></div>`;
+
 let abRec = false, abMes = false;   // seções da aba Receita que estão abertas
 // Digitou um valor na receita: guarda e atualiza o líquido na hora. A tela só é redesenhada quando você sai dos campos,
 // para o teclado não fechar entre um campo e outro.
@@ -444,6 +635,7 @@ function vConfig() {
     <button class="sec" onclick="addItem('cats')">Adicionar categoria</button></div>
   <div class="sheet"><h2>Formas de pagamento</h2>${S.pags.map((g, i) => `<div class="row"><input value="${esc(g)}" onchange="renomear('pags',${i},this.value)"><button class="x" onclick="delItem('pags',${i})">Remover</button></div>`).join("")}
     <button class="sec" onclick="addItem('pags')">Adicionar forma de pagamento</button></div>
+  ${vRelatorio()}
   <div class="sheet"><h2>Backup</h2><p class="leg">Seus dados ficam na sua conta (nuvem) e também neste aparelho. Exporte um backup de vez em quando: é a sua cópia de segurança.</p>
     <button onclick="exportar()">Exportar backup</button>
     <label>Importar backup</label><input type="file" accept=".json" onchange="importar(event)">
